@@ -161,7 +161,11 @@ def test_a_move_between_quarters_carries_the_codex_of_the_quarter_it_leaves(net,
     codex_id = expected_id(layer_of(people))
     for quarter in (early, late):
         quarter.ok("quarter_sync", "ctl")  # each now knows what the capital judged of the other
-    early.ok("self_change_quarter", "alice", quarter=late.cid)
+    # Mallory joins early and lives there alone: the realm's directory gives each person one home, and a move leaves
+    # from it. Alice, a member of every realm here before they federated, is listed in each for their people to settle.
+    early.ok("realm_join", "mallory")
+    early.ok("self_change_quarter", "mallory", quarter=late.cid)
+    late.members += ("mallory",)  # a member of late now: she votes there with the others
     arrived = [m for m in rows(late, "FederationMessage", "topic", "source", "codex", "compliance")
                if m["topic"] == "user.arrive"]
     assert [(m["source"], m["codex"], json.loads(m["compliance"])) for m in arrived] == [

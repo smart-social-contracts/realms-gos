@@ -108,30 +108,3 @@ def poll_domain_registration(
             raise DomainRegistrationError(f"domain registration failed: {last}")
         time.sleep(poll_interval)
     raise DomainRegistrationError(f"domain registration timed out; last response: {last}")
-
-
-def attempt_domain_registration(domain: str, *, timeout: float = 600.0) -> tuple[bool, str]:
-    """Best-effort registration; returns (success, detail message)."""
-    try:
-        http = requests.Session()
-        validation = validate_domain(domain, session=http)
-        if str(validation.get("validation_status", "")).lower() not in ("valid", "ok", ""):
-            return False, f"domain not eligible yet: {json.dumps(validation)}"
-        wanted = str(validation.get("canister_id") or "") or None
-        current = registration_status(domain, session=http)
-        if (
-            current
-            and str(current.get("registration_status", "")).lower() in _DONE
-            and wanted
-            and str(current.get("canister_id", "")).lower() == wanted.lower()
-        ):
-            return True, json.dumps(current, indent=2)
-        register_domain(domain, session=http)
-        final = poll_domain_registration(
-            domain, expected_canister=wanted, timeout=timeout, session=http
-        )
-        return True, json.dumps(final, indent=2)
-    except DomainRegistrationError as exc:
-        return False, str(exc)
-    except requests.RequestException as exc:
-        return False, f"registration API request failed: {exc}"

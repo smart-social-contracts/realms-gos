@@ -4,13 +4,16 @@
 
 The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
-steps: ``install`` (network ``local``, the founder), ``realm`` (the name), ``infrastructure`` (the
-product's file registry and marketplace) and ``trust_policy``. The founder is a fresh Ed25519 key:
-its 32-byte seed goes into the output file so the browser test can sign as the founder.
+steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
+product's file registry and marketplace), and sets the join screen. The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
+file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it makes the
+invite code the specs' people join with (``invite_code``).
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
-and the ``--codex``'s dependencies, each at its newest published version (``extension_install``),
-with their registry ``frontend/`` files served from the frontend under ``/ext/<id>/<version>/``.
+and the ``--codex``'s dependencies, each at the version and digest the list of the realm's release gives
+(``extension_install``), with their registry ``frontend/`` files served from the frontend under
+``/ext/<id>/<version>/``. On a local network the script first writes the list of this checkout, as `realms local`
+does: without it the realm's page runs no extension inside itself. The realm pins the list's digests.
 ``extension_install`` keeps only the manifest and backend; the bundles are the installer's job.
 
     python3 scripts/e2e_standalone_realm.py --out /tmp/e2e/realm.json
@@ -29,6 +32,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import zlib
 from pathlib import Path
 
@@ -38,19 +43,29 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cli"))
 
-from realms.cli.commands.extension import _dfx_call, latest_version  # noqa: E402
+from realms.cli.commands.extension import _dfx_call, _upload_one_file  # noqa: E402
+from realms.cli.commands.files import checkout_packages  # noqa: E402
+from realms.cli.package_digest import (LOCK_NAME, bare_version, build_lock, is_local_network, lock_entries,  # noqa: E402
+                                      lock_namespace, read_lock, registry_caller, registry_lock,
+                                      registry_package_digest)
 from realms.cli.realm_api import call_op  # noqa: E402
 from token_ledger import LEDGER_WASM, fetch_ledger_wasm  # noqa: E402
 
 ORCHESTRA = "realms-product"
 # The realm's own list, so every extension the wizard's launch installs is installed here with its frontend.
 CORE_EXTENSIONS = tuple(json.loads((ROOT / "core-extensions.json").read_text())["core_extensions"])
+# The modules of the made-up releases that proposals.spec.ts and extensions-ops.spec.ts have the realm accept.
+RELEASES_OF_THE_SPECS = [f"sha256:{byte * 32}" for byte in ("ab", "cd")]
 # The ledger the realm's treasury pays through is the test token ledger (scripts/token_ledger.py pins its release); to test
 # another, change it there and its candid init argument here.
 LEDGER_INIT = (
     '(record { name = "E2E token"; symbol = "E2E"; decimals = 8 : nat8; total_supply = 0 : nat; '
     "fee = 10_000 : nat; test = opt true })"
 )
+JOIN_SCREEN = """# Before you join the test
+This is a test. **Be kind.** <b>No</b> markup.
+☐ I accept the [test terms](https://example.org/terms)
+Button: Go on"""
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
 ICP_YAML = """\
 # Written by scripts/e2e_standalone_realm.py: a standalone realm on the product's local replica.
@@ -113,6 +128,27 @@ def codex_dependencies(codex: str) -> list:
     return list(json.loads(manifest.read_text()).get("dependencies") or [])
 
 
+def write_list(registry: str, version: str, url: str, identity: str) -> dict:
+    data = build_lock(lock_entries(checkout_packages(ROOT)), version)
+    with tempfile.NamedTemporaryFile() as file:
+        file.write(data)
+        file.flush()
+        if _upload_one_file(registry, lock_namespace(version), LOCK_NAME, file.name, url, identity) == "failed":
+            sys.exit(f"the list of {version} did not reach the registry")
+    return read_lock(data, version)
+
+
+def published_digest(call, namespace: str, expected: str, wait: int) -> str:
+    until = time.monotonic() + wait
+    while True:
+        try:
+            return registry_package_digest(call, namespace, expected=expected)
+        except ValueError as e:
+            if time.monotonic() > until:
+                sys.exit(str(e))
+        time.sleep(3)
+
+
 def copy_frontend(registry: str, ext: str, version: str, dest: Path, url: str, identity: str) -> int:
     """Write the registry's ``ext/<ext>/<version>/frontend/**`` files under ``dest``; return the count."""
     namespace = f"ext/{ext}/{version}"
@@ -146,7 +182,8 @@ def main() -> None:
     parser.add_argument("--name", default="E2E Realm")
     parser.add_argument("--project", default="/tmp/e2e/standalone-realm", help="icp project directory (recreated)")
     parser.add_argument("--out", default="/tmp/e2e/realm.json")
-    parser.add_argument("--codex", default="syntropia", help="install this codex's dependencies ('' for none)")
+    parser.add_argument("--codex", default="agora", help="install this codex's dependencies ('' for none)")
+    parser.add_argument("--wait", type=int, default=0, help="seconds to wait for a package still being published")
     parser.add_argument("--no-extensions", action="store_true", help="leave the realm without extensions")
     opts = parser.parse_args()
 
@@ -218,16 +255,43 @@ def main() -> None:
     step(step="realm", name=opts.name, test_flags={"test_mode_skip_passport_zkproof": True})
     step(step="infrastructure", frontend_canister_id=ids["realm_frontend"], file_registry_canister_id=registry,
          marketplace_canister_id=marketplace)
-    # The fleet registry has no namespace-approval API; installs must not wait on marketplace approval.
-    step(step="trust_policy", require_marketplace_approval=False)
+    # As a host that offers its test money and no Bitcoin.
+    step(step="tokens", shared_tokens_json={"ckBTC": {"available": False}, "E2E": {
+        "ledger": ids["test_ledger"], "decimals": 8, "name": "Test money", "monetary": False}})
+    # Approval stays on: each install names the digest of what the registry holds, which the setup authority approves.
+
+    def setup_op(name, args):
+        reply = call_op(ids["realm_backend"], name, args, network=url, identity=opts.identity, timeout=300)
+        if not reply.get("ok") or reply.get("requires_vote"):
+            sys.exit(f"{name}: {reply.get('error') or reply}")
+        return reply
+
+    setup_op("host_join_screen", {"text": JOIN_SCREEN})
+    # The realm takes members by invitation (agora): one code, made in setup, for the people the specs make.
+    invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
 
     installed = {}
     if not opts.no_extensions:
         wanted = list(CORE_EXTENSIONS) + [e for e in (codex_dependencies(opts.codex) if opts.codex else [])
                                           if e not in CORE_EXTENSIONS]
+        status = call_op(ids["realm_backend"], "status", {}, network=url, identity=opts.identity, read=True)
+        release = bare_version(status["version"])
+        call = registry_caller(registry, url, opts.identity)
+        listed = write_list(registry, release, url, opts.identity) if is_local_network(url) else registry_lock(call, release)
+        if listed is None:
+            sys.exit(f"release {release} lists no packages, and {url} is no local replica: this checkout's list "
+                     "would vouch for nothing")
+        step(step="trust_policy",
+             trusted_approvers=sorted({entry["digest"] for entry in listed.values()}) + RELEASES_OF_THE_SPECS)
         for ext in wanted:
-            version = latest_version(registry, ext, url, opts.identity)
-            reply = call_op(ids["realm_backend"], "extension_install", {"extension": ext, "version": version},
+            entry = listed.get(ext)
+            if entry is None:
+                sys.exit(f"{ext} is not in the list of release {release}")
+            version = entry["version"]
+            checksum = published_digest(call, f"ext/{ext}/{version}", entry["digest"], opts.wait)
+            print(f"extension {ext} {version}: {checksum}")
+            reply = call_op(ids["realm_backend"], "extension_install",
+                            {"extension": ext, "version": version, "checksum": checksum},
                             network=url, identity=opts.identity, timeout=300)
             if not reply.get("ok") or reply.get("proposal"):
                 sys.exit(f"extension_install {ext} {version}: {reply}")
@@ -247,6 +311,7 @@ def main() -> None:
         "token_ledger": ids["test_ledger"],
         "founder": founder,
         "founder_seed": seed,
+        "invite_code": invite_code,
         "name": opts.name,
         "identity": opts.identity,
         "codex": opts.codex,

@@ -13,6 +13,7 @@ import {
 	isMemberInboxExtension,
 	MEMBER_INBOX_EXTENSION_ID,
 	MEMBER_INBOX_HREF,
+	senderName,
 	type NoticeItem,
 } from './messages';
 
@@ -108,17 +109,47 @@ describe('time formatting', () => {
 
 describe('Messages page is the member inbox', () => {
 	it('opens notices, does not claim legal standing, and does not compose', () => {
-		const page = readFileSync(
-			resolve(dirname(fileURLToPath(import.meta.url)), '../../routes/(sidebar)/messages/+page.svelte'),
-			'utf8',
-		);
-		expect(page).toContain('Notices addressed to you');
-		expect(page).not.toContain('legal standing');
+		const here = dirname(fileURLToPath(import.meta.url));
+		const page = readFileSync(resolve(here, '../../routes/(sidebar)/messages/+page.svelte'), 'utf8');
+		// The page's words are in the locale files since 4142d3ed; English is the reference.
+		const words = JSON.parse(readFileSync(resolve(here, '../i18n/locales/en.json'), 'utf8')).messages;
+		const text = page + JSON.stringify(words);
+		expect(page).toContain("$_('messages.subtitle')");
+		expect(words.subtitle).toContain('Notices addressed to you');
+		expect(text).not.toContain('legal standing');
 		expect(page).toContain('handleOpen');
-		expect(page).toContain('Mark all read');
+		expect(page).toContain("$_('messages.mark_all_read')");
+		expect(words.mark_all_read).toBe('Mark all read');
 		expect(page).toContain('formatNoticeMeta');
 		expect(page).toContain('isActionHref');
-		expect(page).not.toContain('Compose');
+		expect(text).not.toContain('Compose');
 		expect(page).not.toContain('handleMarkAsRead(message.id, !message.read)');
+	});
+});
+
+describe('senderName', () => {
+	it('names the sender and the seats they hold, as the realm sends them in from', () => {
+		expect(senderName({ name: 'Laia Ferrer', seats: ['Head of Economy'] })).toBe('Laia Ferrer · Head of Economy');
+		expect(senderName({ name: 'Pau Ribes', seats: ['Head of Infrastructure', 'Judge'] })).toBe(
+			'Pau Ribes · Head of Infrastructure, Judge',
+		);
+		expect(senderName({ name: 'Marina', seats: [] })).toBe('Marina');
+		expect(senderName({ name: '', seats: ['Registrar'] })).toBe('Registrar');
+	});
+
+	it('names an office and who sent it, a realm and a quarter', () => {
+		expect(senderName({ kind: 'office', name: 'Economy', by: 'Laia Ferrer' })).toBe('Economy · Laia Ferrer');
+		expect(senderName({ kind: 'realm', name: 'València' })).toBe('València');
+		expect(senderName({ kind: 'realm', name: '' })).toBe('Realm');
+		expect(senderName({ kind: 'quarter', name: 'Russafa' })).toBe('Russafa');
+		expect(senderName({ kind: 'user', name: 'Laia Ferrer', seats: ['Head of Economy'] })).toBe(
+			'Laia Ferrer · Head of Economy',
+		);
+	});
+
+	it('is empty without a card, so formatSender falls back to the principal', () => {
+		expect(senderName(null)).toBe('');
+		expect(senderName(undefined)).toBe('');
+		expect(formatSender(notice({ sender_name: senderName(null), sender: 'admin' }))).toBe('admin');
 	});
 });

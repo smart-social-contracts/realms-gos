@@ -11,13 +11,25 @@ ends ``executed`` or stays ``voting`` with no reason.
 """
 
 import base64
+import binascii
+import importlib.util
 import json
+from pathlib import Path
 
 import pytest
 from network import Network
 
+# The registry's approval names the package digest it computed over the files it holds, and the realm installs a
+# package only when the digest it computes over what it fetched is that one (docs/architecture/trust-and-registry.md).
+# The stub names it as tests/ggg's does.
+_spec = importlib.util.spec_from_file_location("registry_digest",
+                                               Path(__file__).resolve().parents[1] / "ggg" / "registry_digest.py")
+registry_digest = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(registry_digest)
+
 HOUR = 3600
-LEX = {"id": "lex", "version": "1.0.0", "codex_api_version": 2, "hooks": ["init"], "capabilities": []}
+LEX = {"id": "lex", "kind": "codex", "version": "1.0.0", "codex_api_version": 2, "hooks": ["init"],
+       "capabilities": []}
 HOOKS = "from ggg_sdk import hook\n\n@hook\ndef init(args):\n    return {}\n"
 APPROVED = {"namespace": "ext/lex/1.0.0", "approved": True, "approver": "mkt"}
 
@@ -33,6 +45,32 @@ def files(manifest=None, hooks=HOOKS):
             json.dumps({"content_b64": b64(hooks)})}
 
 
+def content(reply):
+    """The bytes a registry's file reply (``{"content_b64": …}``) carries."""
+    return base64.b64decode(json.loads(reply)["content_b64"], validate=True)
+
+
+def chunked(chunk):
+    """The bytes of a file the stub serves in chunks: one chunk that ends it, or "FILE <bytes>"."""
+    if chunk.startswith("FILE "):
+        return b"x" * int(chunk.split()[1])
+    reply = json.loads(chunk)
+    if not reply["eof"]:
+        raise ValueError("a file that does not end in its first chunk")
+    return content(chunk)
+
+
+def named_digest(approval, held):
+    """``approval`` as a registry answers it: naming the digest of the files it holds, ``held()``, unless the test gave
+    it one, or the files are none a registry would hash (a test of what the install refuses before it asks)."""
+    if not isinstance(approval, dict) or not approval.get("approved") or "digest" in approval:
+        return approval
+    try:
+        return {**approval, "digest": registry_digest.digest_held(held())}
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, UnicodeError, binascii.Error):
+        return approval
+
+
 STUB = r'''
 import base64
 import json
@@ -44,6 +82,7 @@ if not hasattr(chain, "_real_call"):
     chain._real_call = chain.call
 chain._stub = {}
 chain._asked, chain._stored = 0, []  # the chunks asked for, and what the frontend was sent to store
+chain._hashed = []  # the instructions of the message that asks for the approval: it hashed the last file fetched
 CHUNK = 128 * 1024  # what the registry hands out per call
 chain._chunk_b64 = base64.b64encode(b"x" * CHUNK).decode()  # encoded once: the registry encodes on its side
 
@@ -59,6 +98,8 @@ def sized_chunk(what, offset):
 def stubbed(cid, method, candid="()", cycles=0):
     if cid not in ("registry-stub", "frontend-stub"):
         return (yield from chain._real_call(cid, method, candid, cycles))
+    if cid == "frontend-stub":  # the asset canister's batch: the bytes go up in a chunk, the keys in the commits
+        return (yield from frontend_call(method, candid))
     what = chain._stub[method]
     if isinstance(what, dict):  # by the path asked for
         what = what[json.loads(unquote(candid))["path"]]
@@ -67,13 +108,33 @@ def stubbed(cid, method, candid="()", cycles=0):
         chain._asked += 1
         if what == "NEVER" or what.startswith("FILE "):
             what = sized_chunk(what, json.loads(unquote(candid))["offset"])
-    if method == "store":
-        chain.candid_encode(candid)  # what the call does with its argument, which costs the most
-        chain._stored.append({"key": candid.split('"')[1], "bytes": candid.count("\\78"),  # "x" is \78 in Candid text
-                              "instructions": chain.instructions()})  # all of the message's, up to the call
+    if method == "get_namespace_approval_icc":
+        chain._hashed.append(chain.instructions())  # all of the message's, up to the call
     if what == "FAIL":
         raise Exception("IC0522: the canister exceeded the instruction limit for a single call")
     return "(" + quote(what) + ")"
+
+
+def frontend_call(method, candid):
+    """The realm's frontend canister: ``store`` is what its ``create_chunk`` does, the call that carries a file's bytes
+    and costs the most, measured in the message that makes it; a commit that sets a file's content names its key. Each
+    call is an await, as a real one."""
+    if method == "create_chunk":
+        if chain._stub.get("store") == "FAIL":
+            raise Exception("IC0522: the canister exceeded the instruction limit for a single call")
+        chain.candid_encode(candid)  # what the call does with its argument, which costs the most
+        chain._stored.append({"key": None, "bytes": candid.count("\\78"),  # "x" is \78 in Candid text
+                              "instructions": chain.instructions()})  # all of the message's, up to the call
+    yield from chain._real_call("aaaaa-aa", "raw_rand", "()")
+    if method == "create_batch":
+        return "(record { batch_id = 1 : nat })"
+    if method == "create_chunk":
+        return f"(record {{ chunk_id = {len(chain._stored)} : nat }})"
+    if method == "commit_batch" and "SetAssetContent" in candid:
+        keys = [part.split('"')[1] for part in candid.split("SetAssetContent")[1:]]
+        for entry, key in zip([e for e in chain._stored if e["key"] is None], keys):
+            entry["key"] = key
+    return "()"
 
 
 chain.call = stubbed
@@ -104,6 +165,7 @@ def realm(net):
 
 def serve(realm, get_file, approval=APPROVED):
     """What the stub answers ``get_file`` (text, or by path) and the approval with; "FAIL" fails the call."""
+    approval = named_digest(approval, lambda: {path: content(reply) for path, reply in get_file.items()})
     approval_text = json.dumps(approval) if isinstance(approval, dict) else approval
     stub = {"get_file": get_file, "get_namespace_approval_icc": approval_text}
     out = realm.shell(f"from core import chain\nchain._stub = {stub!r}\nprint('served')")
@@ -154,6 +216,10 @@ SHAPES = {
     "a call for the approval that fails": (files(), "FAIL", "get_namespace_approval_icc for ext/lex/1.0.0 failed"),
     "an approval that is a list": (files(), "[]", "get_namespace_approval_icc ext/lex/1.0.0 is not a record"),
     "an approval nested too deep": (files(), DEEP, "get_namespace_approval_icc ext/lex/1.0.0 is not JSON"),
+    "an approval that names no package digest": (files(), {**APPROVED, "digest": ""},
+                                                 "ext/lex/1.0.0 is approved without a package digest"),
+    "an approval of another package": (files(), {**APPROVED, "digest": "sha256:" + "0" * 64},
+                                       "ext/lex/1.0.0 is approved for sha256:" + "0" * 64 + ", not the sha256:"),
 }
 
 
@@ -229,12 +295,15 @@ CHUNK = {"content_b64": b64("x = 1"), "length": 5, "eof": True}
 def serve_extension(realm, manifest=None, listing=None, chunk=None, store="()", approval=BOARD_APPROVED):
     """The registry holds ``board`` with a frontend of one file, which the realm's frontend canister (a stub) takes."""
     text = json.dumps(BOARD) if manifest is None else manifest
+    listing = json.dumps(LISTING) if listing is None else listing
+    chunk = json.dumps(CHUNK) if chunk is None else chunk
+    approval = named_digest(approval, lambda: {"manifest.json": text.encode(),
+                                               **{e["path"]: chunked(chunk) for e in json.loads(listing)}})
     stub = {"get_file": {"manifest.json": json.dumps({"content_b64": b64(text)})},
-            "get_namespace_approval_icc": json.dumps(approval),
-            "list_files": json.dumps(LISTING) if listing is None else listing,
-            "get_file_chunk": json.dumps(CHUNK) if chunk is None else chunk, "store": store}
+            "get_namespace_approval_icc": json.dumps(approval), "list_files": listing, "get_file_chunk": chunk,
+            "store": store}
     out = realm.shell(f"from core import chain\nchain._stub = {stub!r}\n"
-                      "chain._asked, chain._stored = 0, []\nprint('served')")
+                      "chain._asked, chain._stored, chain._hashed = 0, [], []\nprint('served')")
     assert out.strip() == "served", out
 
 
@@ -267,7 +336,9 @@ def test_an_extension_with_a_frontend_installs_through_the_stubs(net, realm):
 
 @pytest.mark.parametrize("name", list(EXTENSION_SHAPES))
 def test_what_the_registry_sends_or_fails_to_send_for_an_extension_is_a_refusal_by_a_call_a_vote_and_a_timer(
-        net, realm, name):
+        net, realm, no_board, name):
+    """An install refused after some of its files reached the frontend leaves them there, and its folder is that
+    package's until an uninstall deletes them (no_board, after each shape)."""
     served, reason = EXTENSION_SHAPES[name]
     serve_extension(realm, **served)
     args = {"extension": "board", "version": "1.0.0"}
@@ -349,13 +420,15 @@ def no_board(net, realm):
     realm.call("extension_uninstall", {"extension": "board"}, sender=net.people["ctl"])
 
 
-def test_a_manifest_up_to_the_size_of_a_json_field_installs(net, realm, no_board):
-    for chars in (60_000, JSON_MAX):
-        serve_extension(realm, manifest=compact(manifest_of_size(chars)))
-        out = install_board(net, realm, "call")
-        assert out["ok"], out
-        asked, stored, installed = left(realm)
-        assert installed == ["board"] and len(stored) == 1  # the row was written, after the frontend
+@pytest.mark.parametrize("chars", [60_000, JSON_MAX], ids=["60,000 characters", "a JSON field's most"])
+def test_a_manifest_up_to_the_size_of_a_json_field_installs(net, realm, no_board, chars):
+    """Each size is its own install of board 1.0.0, uninstalled after it (no_board): one name and version is one set of
+    files on the realm's frontend, so a second manifest under them would be refused."""
+    serve_extension(realm, manifest=compact(manifest_of_size(chars)))
+    out = install_board(net, realm, "call")
+    assert out["ok"], out
+    asked, stored, installed = left(realm)
+    assert installed == ["board"] and len(stored) == 1  # the row was written, after the frontend
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -419,8 +492,9 @@ def frontend_file_max(realm):
 @pytest.mark.parametrize("size", [1_056_837, None], ids=["the largest bundle file", "the limit"])
 def test_a_file_up_to_the_limit_is_copied_whole_within_the_instructions_of_a_message(net, realm, costs, no_board, size):
     """1,056,837 bytes is maplibre-gl.js, the largest file of the extensions' built bundles at the pin bfa69152. The
-    store call is one message: the last chunk's decode, the hex of the whole file, its Candid text and the encode of
-    that, which is the part that sets the limit (a message may run 40 billion instructions)."""
+    message of the last chunk decodes it and hashes the whole file; the store call is a message of its own, once the
+    install is approved: the hex of the whole file, its Candid text and the encode of that, which is the part that
+    sets the limit (a message may run 40 billion instructions)."""
     size = frontend_file_max(realm) if size is None else size
     serve_extension(realm, chunk=f"FILE {size}")
     out = install_board(net, realm, "call")
@@ -431,6 +505,10 @@ def test_a_file_up_to_the_limit_is_copied_whole_within_the_instructions_of_a_mes
     costs.report(f"extension_install: the message that stores a frontend file of {size:,} bytes",
                  stored["instructions"])
     assert stored["instructions"] < 20_000_000_000  # half of what a message may run
+    [hashed] = json.loads(realm.shell("import json\nfrom core import chain\nprint(json.dumps(chain._hashed))"))
+    costs.report(f"extension_install: the message that takes the last chunk of a frontend file of {size:,} bytes and "
+                 "hashes the file", hashed)
+    assert hashed < 20_000_000_000
 
 
 @pytest.mark.parametrize("route", ROUTES)

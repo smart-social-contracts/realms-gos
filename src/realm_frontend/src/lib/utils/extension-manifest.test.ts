@@ -27,19 +27,25 @@ vi.mock('$lib/file-registry-client', () => ({
 const DASHBOARD_PAGE = {
 	ok: true,
 	extensions: [
-		{ id: 'member_dashboard', version: '1.0.0', sidebar: {}, access: { profiles: ['member'] } },
+		{
+			id: 'member_dashboard',
+			version: '1.0.0',
+			sidebar: {},
+			access: { profiles: ['member'] },
+			manifest: { runtime: 'sandboxed' },
+		},
 	],
 	next: null,
 };
 
-describe('fetchExtensionManifests', () => {
+describe('fetchInstalledExtensions', () => {
 	beforeEach(async () => {
 		vi.useFakeTimers();
 		const { clearExtensionManifestCache } = await import('./extension-manifest');
 		clearExtensionManifestCache();
 		realmRead.mockReset();
 		publishedManifest.mockReset();
-		publishedManifest.mockResolvedValue({ name: 'Member dashboard', runtime: 'sandboxed' });
+		publishedManifest.mockResolvedValue({ name: 'Member dashboard' });
 	});
 
 	afterEach(async () => {
@@ -54,15 +60,15 @@ describe('fetchExtensionManifests', () => {
 			.mockResolvedValueOnce(DASHBOARD_PAGE);
 
 		const {
-			fetchExtensionManifests: fetchManifests,
+			fetchInstalledExtensions,
 			getExtensionManifest,
 			clearExtensionManifestCache,
 		} = await import('./extension-manifest');
 
-		const first = fetchManifests();
+		const first = fetchInstalledExtensions();
 		await vi.advanceTimersByTimeAsync(1000);
 		await expect(first).resolves.toMatchObject({
-			member_dashboard: { runtime: 'sandboxed' },
+			member_dashboard: { version: '1.0.0' },
 		});
 		expect(realmRead).toHaveBeenCalledTimes(2);
 
@@ -81,17 +87,87 @@ describe('fetchExtensionManifests', () => {
 			.mockRejectedValueOnce(new Error('fail 2'))
 			.mockRejectedValueOnce(new Error('fail 3'));
 
-		const exhausted = fetchManifests();
+		const exhausted = fetchInstalledExtensions();
 		await vi.advanceTimersByTimeAsync(4000);
 		await expect(exhausted).resolves.toEqual({});
 		expect(realmRead).toHaveBeenCalledTimes(5);
 
 		realmRead.mockResolvedValueOnce(DASHBOARD_PAGE);
-		const recovered = fetchManifests();
+		const recovered = fetchInstalledExtensions();
 		await expect(recovered).resolves.toMatchObject({
-			member_dashboard: { runtime: 'sandboxed' },
+			member_dashboard: { version: '1.0.0' },
 		});
 		expect(realmRead).toHaveBeenCalledTimes(6);
+	});
+});
+
+describe('getExtensionManifest', () => {
+	it('fetches the published manifest of the extension asked for, once, and of no other', async () => {
+		const { clearExtensionManifestCache, getExtensionManifest, getInstalledExtensionVersion } = await import(
+			'./extension-manifest'
+		);
+		clearExtensionManifestCache();
+		realmRead.mockReset();
+		publishedManifest.mockReset();
+		publishedManifest.mockImplementation(async (_registry: string, id: string) => ({ name: id, author: 'Realms' }));
+		realmRead.mockResolvedValue({
+			ok: true,
+			extensions: ['voting', 'vault', 'journal'].map((id) => ({
+				id,
+				version: '1.0.0',
+				sidebar: {},
+				access: {},
+				manifest: { runtime: 'sandboxed' },
+			})),
+			next: null,
+		});
+		await getInstalledExtensionVersion('vault');
+		expect(publishedManifest).not.toHaveBeenCalled();
+		const [first, second] = await Promise.all([getExtensionManifest('vault'), getExtensionManifest('vault')]);
+		expect(first).toMatchObject({ id: 'vault', runtime: 'sandboxed', author: 'Realms', version: '1.0.0' });
+		expect(second).toEqual(first);
+		expect(publishedManifest.mock.calls.map((call) => call[1])).toEqual(['vault']);
+		await expect(getExtensionManifest('missing')).resolves.toBeNull();
+		clearExtensionManifestCache();
+	});
+});
+
+describe('installedManifest', () => {
+	const row = (manifest: Record<string, unknown>) => ({
+		id: 'vault',
+		version: '1.0.0',
+		sidebar: {},
+		access: { profiles: ['member'] },
+		manifest,
+	});
+	// What a publisher could upload again for the same version, after the realm installed it.
+	const republished = {
+		name: 'vault',
+		author: 'Realms',
+		runtime: 'sandboxed',
+		capabilities: ['navigate', 'modal', 'notify'],
+		entry_access: { functions: { pay: 'public' } },
+	};
+
+	it('takes how the extension opens, what it may ask and who calls it from the realm\'s row only', async () => {
+		const { installedManifest } = await import('./extension-manifest');
+		const out = installedManifest(row({ runtime: 'in_process' }), republished);
+		expect(out.runtime).toBe('in_process');
+		expect(out.capabilities).toBeUndefined();
+		expect(out.entry_access).toBeUndefined();
+		expect(out.author).toBe('Realms');
+	});
+
+	it('keeps what the realm installed', async () => {
+		const { installedManifest } = await import('./extension-manifest');
+		const installed = { runtime: 'sandboxed', capabilities: ['notify'], entry_access: { functions: { get: 'member' } } };
+		expect(installedManifest(row(installed), republished)).toMatchObject({
+			...installed,
+			id: 'vault',
+			version: '1.0.0',
+			profiles: ['member'],
+		});
+		expect(installedManifest(row({}), null)).toMatchObject({ id: 'vault', name: 'vault', operations: [] });
 	});
 });
 
@@ -196,6 +272,13 @@ describe('resolveExtensionRepoUrl', () => {
 			repository: 'https://github.com/example/vault',
 		};
 		expect(resolveExtensionRepoUrl(manifest, 'vault')).toBe('https://github.com/example/vault');
+	});
+
+	it('links only to an https address, whatever the manifest names', () => {
+		for (const doc_url of ['javascript:alert(1)', 'data:text/html,<b>x</b>', 'http://example.org/doc', '//evil.example']) {
+			expect(resolveExtensionRepoUrl({ name: 'evil', doc_url }, 'evil'), doc_url).toBeNull();
+		}
+		expect(resolveExtensionRepoUrl({ name: 'evil', repository: 'vbscript:msgbox(1)' }, 'evil')).toBeNull();
 	});
 
 	it('falls back to realms-extensions when no link is in manifest', () => {

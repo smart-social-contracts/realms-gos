@@ -18,12 +18,13 @@ vouchers, comps, local development and taking a license away.
 """
 
 import json
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from _cdk import ic
-from api.config import add_reviewer, caller_is_admin, get_admins, get_billing_service_principal, get_reviewers
-from api.developers import developer_names
-from core.models import DeveloperLicenseEntity
+from api.config import (ANONYMOUS, add_reviewer, caller_is_admin, get_admins, get_billing_service_principal,
+                        get_reviewers)
+from api.developers import developer_names, is_suspended
+from core.models import DeveloperLicenseEntity, by_alias
 from ic_python_logging import get_logger
 
 logger = get_logger("api.licenses")
@@ -54,7 +55,7 @@ def _to_dict(lic: DeveloperLicenseEntity) -> Dict[str, Any]:
 
 
 def check_license(principal: str) -> Dict:
-    lic = DeveloperLicenseEntity[principal]
+    lic = by_alias(DeveloperLicenseEntity, principal)
     if lic is None:
         return {"success": False, "error": "No license found"}
     if not (lic.is_active if lic.is_active is not None else False):
@@ -66,6 +67,21 @@ def check_license(principal: str) -> Dict:
 
 def has_active_license(principal: str) -> bool:
     return check_license(principal).get("success", False)
+
+
+def publishing_refusal(developer: str) -> Optional[str]:
+    """Why ``developer`` may not create or update a listing, of any kind, or None: the one check extensions, codices and
+    assistants share, so that a kind added later cannot miss it. A listing ties a submission to an accountable,
+    signed-in identity with an active developer licence (issue #267) that is not suspended. A controller publishes."""
+    if bool(ic.is_controller(ic.caller())):
+        return None
+    if not developer or developer == ANONYMOUS:
+        return "Sign in to publish to the marketplace"
+    if is_suspended(developer):
+        return "This account is suspended from publishing"
+    if not has_active_license(developer):
+        return "An active developer license is required to publish to the marketplace"
+    return None
 
 
 def record_license_payment(
@@ -115,7 +131,7 @@ def _apply_license_payment(
 
     now_ns = _now()
     duration_ns = float(duration_seconds) * 1_000_000_000
-    lic = DeveloperLicenseEntity[principal]
+    lic = by_alias(DeveloperLicenseEntity, principal)
     if lic is None:
         lic = DeveloperLicenseEntity(
             principal=principal,
@@ -181,6 +197,8 @@ def grant_publisher_from_json(args: str) -> Dict:
         return {"success": False, "error": "duration_seconds must be an integer"}
     if duration <= 0:
         return {"success": False, "error": "duration_seconds must be positive"}
+    if params.get("reviewer") and not _is_controller():  # before the licence: nothing is granted when this is refused
+        return {"success": False, "error": "Unauthorized: controller-only (a reviewer is appointed by a controller)"}
     granted = grant_manual_license(
         principal=principal, duration_seconds=duration, note=str(params.get("note") or "sheet grant"),
     )
@@ -216,7 +234,7 @@ def publishing_status() -> Dict:
 def revoke_license(principal: str) -> Dict:
     if not caller_is_admin():
         return {"success": False, "error": "Unauthorized: admins only"}
-    lic = DeveloperLicenseEntity[principal]
+    lic = by_alias(DeveloperLicenseEntity, principal)
     if lic is None:
         return {"success": False, "error": "No license found"}
     lic.is_active = False

@@ -89,27 +89,6 @@ def require_dfx() -> None:
         raise typer.Exit(1)
 
 
-ENTITY_DESCRIPTIONS = {
-    "users": "System users and their profiles",
-    "humans": "Human entities and identity records",
-    "organizations": "Organizational entities and structures",
-    "mandates": "Governance mandates and authorizations",
-    "tasks": "Scheduled and executed tasks",
-    "task_schedules": "Task scheduling configurations",
-    "transfers": "Asset transfers between entities",
-    "trades": "Completed trading transactions",
-    "instruments": "Financial and governance instruments",
-    "codexes": "Executable code and logic",
-    "disputes": "Conflict resolution records",
-    "licenses": "Permissions and authorizations",
-    "realms": "Realm configurations and metadata",
-    "proposals": "Governance proposals and voting",
-    "votes": "Individual voting records",
-    "treasuries": "Treasury and vault management",
-    "user_profiles": "User profile configurations and permissions",
-}
-
-
 @dataclass
 class NavigationState:
     """Tracks current navigation state in the database explorer."""

@@ -5,9 +5,9 @@ import ggg_api
 import ggg_methods
 import pytest
 import world
-from api import setup
+from api import setup, tasks
 from core import op
-from ggg import Department, Mandate, Proposal, Task, TaskSchedule
+from ggg import Department, Mandate, Proposal, Task, TaskSchedule, Realm
 from kit import call, fire_timers, later, ok
 
 HOUR = 3600
@@ -35,7 +35,8 @@ def test_an_accepted_proposal_waits_for_its_effective_time_then_runs():
     world.build()
     p = scheduled_proposal()
     assert Proposal[p].status == "execution_scheduled" and Mandate.count() == 0
-    assert fake_chain.state["timers"][-1][0] == HOUR
+    # The run's timer, and its second one, which runs it once more if its run trapped (api.tasks.arm)
+    assert [secs for secs, _ in fake_chain.state["timers"][-2:]] == [HOUR, HOUR + tasks.STUCK]
     assert "takes effect at" in call("proposal_run_scheduled", "bob", proposal=p)["error"]
     assert "no accepted action" in call("proposal_execute", "ctl", proposal=p)["error"]
     assert Mandate.count() == 0
@@ -60,7 +61,7 @@ def test_the_schedule_is_armed_again_after_an_upgrade_and_runs_once():
     fake_chain.state["timers"] = []  # timers do not survive an upgrade
     later(HOUR - 60)
     setup.start()  # post_upgrade
-    assert [secs for secs, _ in fake_chain.state["timers"]] == [60]
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [60, 60 + tasks.STUCK]
     later(60)
     fake_chain.state["timers"] += before_upgrade  # the same step due twice
     fire_timers()
@@ -151,15 +152,17 @@ def test_a_motion_with_an_effective_at_stays_accepted():
     assert Proposal[p].status == "accepted" and Task.count() == 0
 
 
-def test_a_task_that_already_has_the_name_stops_the_proposal_from_being_accepted():
+def test_an_action_that_cannot_be_scheduled_is_recorded_failed_and_the_deciding_vote_counts():
     world.build()
     ok("governance_update", "ctl", voting_window=0)
     p = ok("proposal_create", "alice", title="Road works", action=ROAD_WORKS,
            effective_at=fake_chain.now() + HOUR)["proposal"]
     Task(name=f"proposal {p}", metadata='{"creator": "somebody"}', status="pending")  # as no operation can make it
     vote_yes(p, FOUR[:3])
-    assert call("proposal_vote", "carla", proposal=p, choice="yes")["kind"] == "conflict"
-    assert Proposal[p].status == "voting" and TaskSchedule.count() == 0
+    assert ok("proposal_vote", "carla", proposal=p, choice="yes")["ok"]  # the deciding vote is counted, and said so
+    assert Proposal[p].status == "failed" and TaskSchedule.count() == 0
+    assert "the action cannot be scheduled" in Proposal[p].result["error"]
+    assert "carla" in [v.voter for v in Proposal[p].votes]
     assert "no accepted action" in call("proposal_execute", "ctl", proposal=p)["error"]
     assert Mandate.count() == 0
 
@@ -409,6 +412,7 @@ def test_ggg_proposal_stop_replies_proposed_with_the_new_proposals_id_under_a_vo
     world.build()
     p = scheduled_proposal()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = stop_by_ggg(p)
     stop = out["Ok"]["Proposed"]
     assert stop != p and Proposal[stop].action == {"op": "proposal_stop", "args": {"proposal": p}}
@@ -422,6 +426,7 @@ def test_a_stop_proposal_that_runs_after_its_target_is_no_longer_scheduled_fails
     world.build()
     p = scheduled_proposal()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     stop = stop_by_ggg(p)["Ok"]["Proposed"]
     later(HOUR)
     fire_timers()  # the scheduled proposal runs first

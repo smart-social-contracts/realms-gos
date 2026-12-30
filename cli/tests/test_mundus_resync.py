@@ -17,7 +17,7 @@ def test_should_resync_after_frontend_or_full_deploy():
     assert _should_resync_extension_frontends("backend") is False
 
 
-@patch("realms.cli.commands.mundus._dfx_call")
+@patch("realms.cli.commands.mundus._icp_call")
 def test_pin_frontend_directories_pins_custom_and_ext(mock_call):
     _pin_frontend_directories("frontend-id", "test")
     assert mock_call.call_count == 2

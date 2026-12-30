@@ -4,7 +4,7 @@
 	import { browser } from '$app/environment';
 	import { Alert } from 'flowbite-svelte';
 	import { quarterBackend } from '$lib/canisters';
-	import { quarter, type Reply } from '$lib/realm';
+	import type { Reply } from '$lib/realm';
 	import { getFileRegistryCanisterIds } from '$lib/file-registry-client';
 	import { canisterId as backendCanisterId } from '$lib/declarations/realm_backend';
 	import { principal, isAuthenticated } from '$lib/stores/auth';
@@ -12,7 +12,7 @@
 	import { realmInfo } from '$lib/stores/realmInfo';
 	import { notifications, unreadCount, loadNotifications, markAsRead } from '$lib/stores/notifications';
 	import { _, locale } from 'svelte-i18n';
-	import { get } from 'svelte/store';
+	import { get, readable } from 'svelte/store';
 	import { CONFIG } from '$lib/config.js';
 	import { cn } from '$lib/theme/utilities';
 	import {
@@ -21,15 +21,17 @@
 		type MountResult,
 		type SandboxMountResult
 	} from '$lib/extension-loader';
-	import { isPrivilegedExtension } from '$lib/extension-privileged';
+	import { inPageVerdict, vouchedExtensions } from '$lib/extension-in-page';
+	import { declaredCalls } from '$lib/extension-declared';
+	import { appPagePath } from '$lib/extension-navigation';
 	import { loadExtensionTranslation } from '$lib/i18n';
 	import { createMarketplaceExtensionBackend } from '$lib/marketplace-extension-backend';
 	import { assistantAvailable } from '$lib/host-bridge';
 	import { isEmbeddedInPortal } from '$lib/portal-bridge.ts';
 	import {
 		callRealmExtension,
+		extensionBackend,
 		extensionResult,
-		realmExtensionBackend,
 		type RealmExtensionContext
 	} from '$lib/realm-extension-sdk';
 	import {
@@ -51,17 +53,20 @@
 	import AccessDenied from '$lib/components/AccessDenied.svelte';
 	import MonacoEditor from '$lib/components/MonacoEditor.svelte';
 	import MonacoDiffEditor from '$lib/components/MonacoDiffEditor.svelte';
+	import { loadMonaco } from '$lib/load-monaco';
 	import { parseAccessError, AccessDeniedError, formatDelegationExpiredError } from '$lib/utils/errors';
 	import { sidebarConfig } from '$lib/stores/sidebar';
 	import { extensionLoadingMessage } from '$lib/utils/breadcrumb';
 	import { createHostContext } from '$lib/host-bridge';
 	import { settleAuthSession } from '$lib/auth';
+	import { waitingForPortal } from '$lib/stores/quarterSearch';
 
 	export let extensionId: string;
 
 	const FULL_BLEED_EXTENSIONS = new Set(['codex_viewer', 'zone_selector', 'land_registry']);
 
 	let mountPoint: HTMLDivElement | undefined;
+	let settling = false;
 	let status: 'loading' | 'ready' | 'error' | 'access_denied' | 'sdk_mismatch' = 'loading';
 	let errorMsg = '';
 	let errorRetryable = false;
@@ -123,13 +128,26 @@
 		return () => unsubs.forEach((u) => u());
 	}
 
-	// The realm does not report its file registry or marketplace: the registry is this build's.
+	// The realm does not report its file registry, or its marketplace here: the registry is this build's.
 	const infraConfig: { fileRegistryCanisterId?: string; marketplaceCanisterId?: string } = {
 		fileRegistryCanisterId: getFileRegistryCanisterIds()[0] ?? ''
 	};
 
+	/** An extension's `navigate`: to a page of the app only (extension-navigation.ts), in the page or sandboxed. */
+	async function navigateToAppPage(path: string) {
+		const target = appPagePath(path, window.location.origin);
+		if (!target) {
+			console.warn('[extension] navigate dropped, not a page of the app:', path);
+			return;
+		}
+		await goto(target);
+	}
+
 	async function buildContext(id: string, version: string): Promise<RealmExtensionContext> {
-		let extensionBackend: unknown = realmExtensionBackend;
+		const declared = new Set(((await getExtensionManifestWithRetry(id))?.operations as string[]) ?? []);
+		const { operation, declaring, refusal } = declaredCalls(id, declared);
+
+		let backend: unknown = extensionBackend(id, operation(true), operation(false));
 		let marketplaceAdapter: Awaited<ReturnType<typeof createMarketplaceExtensionBackend>> | null =
 			null;
 		if (
@@ -142,7 +160,7 @@
 			).catch(() => null);
 		}
 		if (id === 'market_place' && marketplaceAdapter) {
-			extensionBackend = marketplaceAdapter;
+			backend = marketplaceAdapter;
 		}
 
 		async function callExtension(fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
@@ -166,21 +184,13 @@
 		}
 		const callSync = callExtension;
 		const callAsync = callExtension;
-		const declared = new Set(((await getExtensionManifestWithRetry(id))?.operations as string[]) ?? []);
-		const operation =
-			(read: boolean) =>
-			async (name: string, args: Record<string, unknown> = {}): Promise<Reply> =>
-				!declared.has(name)
-					? { ok: false, error: `${id} does not declare the operation ${name} in its manifest` }
-					: read
-						? quarter.read(name, args)
-						: quarter.run(name, args);
+		const readsNotifications = declared.has('notification_list');
 
 		return {
 			...createHostContext(),
 			extensionId: id,
 			version,
-			backend: extensionBackend,
+			backend,
 			marketplace: marketplaceAdapter,
 			read: operation(true),
 			run: operation(false),
@@ -199,30 +209,32 @@
 				}),
 				...infraConfig
 			},
-			navigate: goto,
+			navigate: navigateToAppPage,
 			notify: (level, message) => {
-				void showBridgeNotify(level, message);
+				void showBridgeNotify(level, message, id);
 			},
 			openModal: (payload) =>
 				requestBridgeModal({
+					from: id,
 					title: payload.title,
 					body: payload.body,
 					actions: payload.actions,
 				}),
 			t: _,
 			locale,
+			// The member's notifications, and the realm's key helpers below, reach operations too: only declared ones.
 			notifications: {
-				items: notifications,
-				unreadCount,
-				load: loadNotifications,
-				markAsRead
+				items: readsNotifications ? notifications : readable([]),
+				unreadCount: readsNotifications ? unreadCount : readable(0),
+				load: declaring(['notification_list'], loadNotifications),
+				markAsRead: declaring(['notification_read'], markAsRead)
 			},
 			theme: { cn },
 			crypto: {
-				async decryptWithEnvelope(
+				decryptWithEnvelope: declaring(['crypto_public_key', 'crypto_derive_key'], async (
 					wrappedDekHex: string,
 					ciphertext: string
-				): Promise<Record<string, string> | null> {
+				): Promise<Record<string, string> | null> => {
 					if (!wrappedDekHex || !ciphertext) return null;
 					try {
 						const me = get(principal) as string;
@@ -234,26 +246,35 @@
 						console.warn('[ctx.crypto] decryptWithEnvelope failed:', e);
 						return null;
 					}
-				},
-				async encryptForRecipients(recipients: string[], data: unknown) {
-					return buildSharePlan(quarterBackend, recipients, data);
-				},
-				async grantScope(
-					scope: string,
-					wrappedDeks: Record<string, string>,
-					opts?: { previousRecipients?: string[]; keep?: string[] }
-				) {
-					return grantScopeData(quarterBackend, scope, wrappedDeks, opts);
-				},
-				async decryptScope(scope: string, ciphertext: string) {
-					const me = get(principal) as string;
-					return decryptScopeData(quarterBackend, scope, me, ciphertext);
-				}
+				}),
+				encryptForRecipients: declaring(['crypto_public_key'], (recipients: string[], data: unknown) =>
+					buildSharePlan(quarterBackend, recipients, data)
+				),
+				grantScope: declaring(
+					['crypto_grant'],
+					async (
+						scope: string,
+						wrappedDeks: Record<string, string>,
+						opts?: { previousRecipients?: string[]; keep?: string[] }
+					) => {
+						// Earlier recipients left out are revoked: that is crypto_revoke.
+						if (opts?.previousRecipients?.length && !declared.has('crypto_revoke')) {
+							throw new Error(refusal('crypto_revoke'));
+						}
+						return grantScopeData(quarterBackend, scope, wrappedDeks, opts);
+					}
+				),
+				decryptScope: declaring(
+					['crypto_envelope', 'crypto_public_key', 'crypto_derive_key'],
+					(scope: string, ciphertext: string) =>
+						decryptScopeData(quarterBackend, scope, get(principal) as string, ciphertext)
+				)
 			},
 			ui: {
 				AccessDenied,
 				MonacoEditor,
 				MonacoDiffEditor,
+				loadMonaco,
 				accessDeniedOperation: (error: unknown) => {
 					if (error instanceof AccessDeniedError) return error.operation;
 					const e = error as { name?: string; operation?: string };
@@ -286,6 +307,15 @@
 		throw new Error('mount point not ready');
 	}
 
+	async function settleSession(): Promise<void> {
+		settling = true;
+		try {
+			await settleAuthSession();
+		} finally {
+			settling = false;
+		}
+	}
+
 	async function loadRuntimeExtension(id: string, freshManifests = false): Promise<void> {
 		cleanupMounted();
 		status = 'loading';
@@ -296,14 +326,21 @@
 
 		try {
 			// A deep link mounts before the portal session is restored: the manifest read would be anonymous.
-			await settleAuthSession();
+			await settleSession();
+			// The layout may leave for the sign-in step, to ask which quarter is the visitor's.
+			await tick();
+			if (destroyed) return;
 			let manifest: Awaited<ReturnType<typeof getExtensionManifestWithRetry>>;
 			[version, manifest] = await Promise.all([
 				getInstalledExtensionVersion(id, { fresh: freshManifests }),
 				getExtensionManifestWithRetry(id)
 			]);
 
-			const mountMode = resolveExtensionMountMode(version, manifest, isPrivilegedExtension(id));
+			const inPage =
+				manifest && manifest.runtime !== 'sandboxed'
+					? inPageVerdict({ id, version: manifest.version, digest: manifest.digest }, await vouchedExtensions())
+					: 'vouched';
+			const mountMode = resolveExtensionMountMode(version, manifest, inPage);
 			if (mountMode.kind === 'not_installed') {
 				status = 'error';
 				errorMsg = `Extension '${id}' is not installed on this realm_backend.`;
@@ -315,9 +352,9 @@
 				errorRetryable = true;
 				return;
 			}
-			if (mountMode.kind === 'not_privileged') {
+			if (mountMode.kind === 'not_in_release' || mountMode.kind === 'no_checksum') {
 				status = 'error';
-				errorMsg = `Extension '${id}' is not on the privileged allowlist and must declare runtime:"sandboxed".`;
+				errorMsg = get(_)(`extension_runtime.${mountMode.kind}`);
 				return;
 			}
 
@@ -442,7 +479,7 @@
 					d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
 				></path>
 			</svg>
-			<span class="text-sm">{loadingMessage}</span>
+			<span class="text-sm">{settling && $waitingForPortal ? $_('quarter_search.waiting_for_portal') : loadingMessage}</span>
 		</div>
 	{:else if status === 'access_denied'}
 		<AccessDenied operation={accessDeniedOperation} onRetry={() => loadRuntimeExtension(extensionId)} />

@@ -1,5 +1,6 @@
 {
  "AllocationRule": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -35,6 +36,7 @@
   "version": 2
  },
  "Appeal": {
+  "alias": "id",
   "fields": {
    "appellant": {
     "default": "",
@@ -98,6 +100,7 @@
   "version": 1
  },
  "Appointment": {
+  "alias": "id",
   "fields": {
    "agent": {
     "default": false,
@@ -157,6 +160,7 @@
   "version": 1
  },
  "Attribute": {
+  "alias": "id",
   "fields": {
    "expires_at": {
     "default": 0,
@@ -208,6 +212,7 @@
   "version": 1
  },
  "Authority": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -240,6 +245,7 @@
   "version": 1
  },
  "Bid": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -308,6 +314,7 @@
   "version": 1
  },
  "BidScore": {
+  "alias": "id",
   "fields": {
    "criterion": {
     "default": "",
@@ -347,6 +354,7 @@
   "version": 1
  },
  "Budget": {
+  "alias": "id",
   "fields": {
    "actual": {
     "default": 0,
@@ -419,6 +427,7 @@
   "version": 2
  },
  "Calendar": {
+  "alias": "id",
   "fields": {
    "benefit_cycle": {
     "default": 2592000,
@@ -481,6 +490,7 @@
   "version": 1
  },
  "Call": {
+  "alias": null,
   "fields": {
    "is_async": {
     "has_default": false,
@@ -507,6 +517,7 @@
   "version": 1
  },
  "Case": {
+  "alias": "id",
   "fields": {
    "closed_at": {
     "default": 0,
@@ -598,7 +609,35 @@
   },
   "version": 1
  },
+ "CensusRecord": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "invite": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "user": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "ChapterSource": {
+  "alias": "sha256",
   "fields": {
    "sha256": {
     "has_default": false,
@@ -615,6 +654,7 @@
   "version": 1
  },
  "Codex": {
+  "alias": "name",
   "fields": {
    "checksum": {
     "has_default": false,
@@ -643,7 +683,28 @@
   },
   "version": 1
  },
+ "CodexMemory": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "memory": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "{}",
+    "kind": "property",
+    "type": "Json"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Contract": {
+  "alias": "id",
   "fields": {
    "ends_at": {
     "default": 0,
@@ -762,6 +823,7 @@
   "version": 2
  },
  "ContractAmendment": {
+  "alias": "id",
   "fields": {
    "after": {
     "constraints": {
@@ -804,6 +866,7 @@
   "version": 1
  },
  "Court": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -881,6 +944,7 @@
   "version": 1
  },
  "Delegation": {
+  "alias": "id",
   "fields": {
    "accepted_at": {
     "default": 0,
@@ -975,6 +1039,7 @@
   "version": 1
  },
  "DelegationRequest": {
+  "alias": "id",
   "fields": {
    "delegate": {
     "has_default": false,
@@ -1029,6 +1094,7 @@
   "version": 1
  },
  "Department": {
+  "alias": "id",
   "fields": {
    "description": {
     "default": "",
@@ -1150,6 +1216,7 @@
   "version": 2
  },
  "Dispatch": {
+  "alias": "id",
   "fields": {
    "body": {
     "constraints": {
@@ -1219,6 +1286,7 @@
   "version": 1
  },
  "Dispute": {
+  "alias": "id",
   "fields": {
    "case": {
     "default": "",
@@ -1265,6 +1333,7 @@
   "version": 1
  },
  "Document": {
+  "alias": "id",
   "fields": {
    "at": {
     "default": 0,
@@ -1342,7 +1411,87 @@
   "relationships": {},
   "version": 1
  },
+ "EmailOut": {
+  "alias": "id",
+  "fields": {
+   "at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "ciphertext": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "invite": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "kind": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "member": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "EmailState": {
+  "alias": "id",
+  "fields": {
+   "day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "id": {
+    "default": "1",
+    "kind": "property",
+    "type": "String"
+   },
+   "joins": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "keys": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "notices_after": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "tests": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Event": {
+  "alias": "id",
   "fields": {
    "args": {
     "constraints": {
@@ -1406,6 +1555,7 @@
   "version": 1
  },
  "Extension": {
+  "alias": "id",
   "fields": {
    "access": {
     "constraints": {
@@ -1414,6 +1564,11 @@
     "default": "{\"profiles\":[\"member\"],\"departments\":[]}",
     "kind": "property",
     "type": "Json"
+   },
+   "digest": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    },
    "id": {
     "has_default": false,
@@ -1433,6 +1588,14 @@
      "max_length": 65536
     },
     "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "package": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "{}",
     "kind": "property",
     "type": "Json"
    },
@@ -1460,10 +1623,12 @@
     "type": "String"
    }
   },
+  "has_migrate": true,
   "relationships": {},
-  "version": 1
+  "version": 2
  },
  "External": {
+  "alias": "id",
   "fields": {
    "channel": {
     "default": "manual",
@@ -1490,6 +1655,7 @@
   "version": 1
  },
  "FXPair": {
+  "alias": "name",
   "fields": {
    "base_class": {
     "constraints": {
@@ -1559,6 +1725,7 @@
   "version": 1
  },
  "FederalVote": {
+  "alias": "id",
   "fields": {
    "action": {
     "constraints": {
@@ -1580,6 +1747,11 @@
    },
    "id": {
     "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "open_to": {
+    "default": "",
     "kind": "property",
     "type": "String"
    },
@@ -1608,6 +1780,11 @@
     "default": "{}",
     "kind": "property",
     "type": "Json"
+   },
+   "voters": {
+    "default": "quarters",
+    "kind": "property",
+    "type": "String"
    }
   },
   "has_migrate": true,
@@ -1623,9 +1800,15 @@
   "version": 2
  },
  "FederalVoteLeg": {
+  "alias": "id",
   "fields": {
    "abstain": {
     "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "bound": {
+    "default": -1,
     "kind": "property",
     "type": "Integer"
    },
@@ -1664,6 +1847,16 @@
     "kind": "property",
     "type": "String"
    },
+   "owed_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "population": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "proposal_id": {
     "default": "",
     "kind": "property",
@@ -1697,6 +1890,7 @@
   "version": 1
  },
  "FederationMessage": {
+  "alias": "id",
   "fields": {
    "body": {
     "constraints": {
@@ -1743,7 +1937,50 @@
   "relationships": {},
   "version": 1
  },
+ "FilingMessage": {
+  "alias": "id",
+  "fields": {
+   "at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "author": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "body": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "filing": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "reply_by": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "sender": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "FinancialReport": {
+  "alias": "id",
   "fields": {
    "as_of": {
     "default": 0,
@@ -1796,6 +2033,7 @@
   "version": 1
  },
  "FiscalPeriod": {
+  "alias": "id",
   "fields": {
    "ends_at": {
     "default": 0,
@@ -1862,6 +2100,7 @@
   "version": 1
  },
  "Follower": {
+  "alias": "id",
   "fields": {
    "checking": {
     "default": false,
@@ -1921,6 +2160,7 @@
   "version": 1
  },
  "Forward": {
+  "alias": "id",
   "fields": {
    "codex": {
     "default": "",
@@ -1967,6 +2207,7 @@
   "version": 1
  },
  "FoundRelease": {
+  "alias": "id",
   "fields": {
    "effective_from": {
     "default": 0,
@@ -2016,6 +2257,7 @@
   "version": 1
  },
  "Fund": {
+  "alias": "id",
   "fields": {
    "allocation_rule": {
     "default": "",
@@ -2072,6 +2314,7 @@
   "version": 1
  },
  "GuestUser": {
+  "alias": "id",
   "fields": {
    "home_quarter": {
     "default": "",
@@ -2095,12 +2338,61 @@
   "relationships": {},
   "version": 1
  },
+ "HomeQuarter": {
+  "alias": "id",
+  "fields": {
+   "also": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "noted": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Human": {
+  "alias": "id",
   "fields": {
    "date_of_birth": {
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "guardian_attributes": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "h3_index": {
     "default": "",
@@ -2130,6 +2422,7 @@
   "version": 1
  },
  "Identity": {
+  "alias": "id",
   "fields": {
    "category": {
     "default": "",
@@ -2157,6 +2450,11 @@
     "type": "String"
    },
    "ref": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "request": {
     "default": "",
     "kind": "property",
     "type": "String"
@@ -2189,6 +2487,7 @@
   "version": 1
  },
  "InstallJob": {
+  "alias": "id",
   "fields": {
    "change_list": {
     "constraints": {
@@ -2246,6 +2545,7 @@
   "version": 1
  },
  "Invite": {
+  "alias": "id",
   "fields": {
    "created_by": {
     "default": "",
@@ -2305,6 +2605,7 @@
   "version": 1
  },
  "Invoice": {
+  "alias": "id",
   "fields": {
    "amount": {
     "default": 0,
@@ -2391,6 +2692,7 @@
   "version": 2
  },
  "JournalEntry": {
+  "alias": "id",
   "fields": {
    "at": {
     "default": 0,
@@ -2425,6 +2727,7 @@
   "version": 1
  },
  "Judge": {
+  "alias": "id",
   "fields": {
    "appointed_at": {
     "default": 0,
@@ -2480,6 +2783,7 @@
   "version": 1
  },
  "KeyEnvelope": {
+  "alias": "id",
   "fields": {
    "at": {
     "default": 0,
@@ -2516,6 +2820,7 @@
   "version": 1
  },
  "Land": {
+  "alias": "id",
   "fields": {
    "area": {
     "has_default": false,
@@ -2622,6 +2927,7 @@
   "version": 2
  },
  "LayeredCodex": {
+  "alias": "id",
   "fields": {
    "activates_at": {
     "default": 0,
@@ -2707,6 +3013,7 @@
   "version": 2
  },
  "LedgerEntry": {
+  "alias": "id",
   "fields": {
    "at": {
     "default": 0,
@@ -2833,12 +3140,45 @@
   },
   "version": 1
  },
- "License": {
+ "LegalText": {
+  "alias": "id",
   "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "value": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "License": {
+  "alias": "id",
+  "fields": {
+   "accept_by": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "applied_at": {
     "default": 0,
     "kind": "property",
     "type": "Integer"
+   },
+   "assignee": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "by": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    },
    "conditions": {
     "constraints": {
@@ -2892,6 +3232,11 @@
     "default": "applied",
     "kind": "property",
     "type": "String"
+   },
+   "subject": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    }
   },
   "relationships": {
@@ -2906,6 +3251,7 @@
   "version": 1
  },
  "Loan": {
+  "alias": "id",
   "fields": {
    "amount": {
     "default": 0,
@@ -2968,6 +3314,7 @@
   "version": 1
  },
  "Mandate": {
+  "alias": "id",
   "fields": {
    "expires_at": {
     "default": 0,
@@ -3022,7 +3369,23 @@
   "version": 1
  },
  "Member": {
+  "alias": "id",
   "fields": {
+   "active_since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_codes": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_codes_day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "has_default": false,
     "kind": "property",
@@ -3033,8 +3396,23 @@
     "kind": "property",
     "type": "Integer"
    },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "status": {
     "default": "active",
+    "kind": "property",
+    "type": "String"
+   },
+   "status_reason": {
+    "default": "",
     "kind": "property",
     "type": "String"
    }
@@ -3042,7 +3420,282 @@
   "relationships": {},
   "version": 1
  },
+ "MemberEmail": {
+  "alias": "id",
+  "fields": {
+   "asked": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "asked_day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "bounced": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "code_expires": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "code_hash": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "code_item": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "enabled": {
+    "default": true,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "for_senders": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "own_copy": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "tries_left": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "verified_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "MemberRealm": {
+  "alias": "id",
+  "fields": {
+   "checking": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "ended_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "ended_by": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "name": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "population": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "reported_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "status": {
+    "default": "requested",
+    "kind": "property",
+    "type": "String"
+   },
+   "unsent": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "Membership": {
+  "alias": "id",
+  "fields": {
+   "checking": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "ended_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "ended_by": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "error": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "invoices": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "name": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "reported_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "status": {
+    "default": "requested",
+    "kind": "property",
+    "type": "String"
+   },
+   "told": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "unsent": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "MembershipVote": {
+  "alias": "id",
+  "fields": {
+   "abstain": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "action": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "{}",
+    "kind": "property",
+    "type": "Json"
+   },
+   "deadline": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "eligible": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "federal_vote": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "hash": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "no": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "outcome": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "proposal_id": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "realm": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "status": {
+    "default": "open",
+    "kind": "property",
+    "type": "String"
+   },
+   "title": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "vote": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "yes": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "NFTToken": {
+  "alias": "id",
   "fields": {
    "canister": {
     "default": "",
@@ -3089,6 +3742,7 @@
   "version": 1
  },
  "Notification": {
+  "alias": "id",
   "fields": {
    "at": {
     "default": 0,
@@ -3128,6 +3782,11 @@
     "kind": "property",
     "type": "String"
    },
+   "sent_as": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "title": {
     "default": "",
     "kind": "property",
@@ -3154,9 +3813,10 @@
   },
   "has_migrate": true,
   "relationships": {},
-  "version": 2
+  "version": 3
  },
  "Organization": {
+  "alias": "id",
   "fields": {
    "admins": {
     "constraints": {
@@ -3213,6 +3873,7 @@
   "version": 1
  },
  "PaymentAccount": {
+  "alias": "id",
   "fields": {
    "address": {
     "default": "",
@@ -3254,6 +3915,7 @@
   "version": 1
  },
  "Penalty": {
+  "alias": "id",
   "fields": {
    "amount": {
     "default": 0,
@@ -3320,6 +3982,7 @@
   "version": 1
  },
  "PendingAction": {
+  "alias": "id",
   "fields": {
    "args": {
     "constraints": {
@@ -3415,6 +4078,7 @@
   "version": 1
  },
  "Permission": {
+  "alias": "id",
   "fields": {
    "category": {
     "default": "",
@@ -3469,6 +4133,7 @@
   "version": 1
  },
  "Position": {
+  "alias": "id",
   "fields": {
    "headcount": {
     "default": 1,
@@ -3539,7 +4204,16 @@
   "version": 1
  },
  "Procedure": {
+  "alias": "id",
   "fields": {
+   "acceptance": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "null",
+    "kind": "property",
+    "type": "Json"
+   },
    "decision_deadline": {
     "constraints": {
      "max_length": 65536
@@ -3547,6 +4221,11 @@
     "default": "null",
     "kind": "property",
     "type": "Json"
+   },
+   "department": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    },
    "facts": {
     "constraints": {
@@ -3576,6 +4255,11 @@
     "kind": "property",
     "type": "String"
    },
+   "private_filer": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
    "silence": {
     "default": "",
     "kind": "property",
@@ -3586,6 +4270,7 @@
   "version": 1
  },
  "Proposal": {
+  "alias": "id",
   "fields": {
    "action": {
     "constraints": {
@@ -3611,6 +4296,11 @@
     "type": "String"
    },
    "effective_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "electorate_at": {
     "default": 0,
     "kind": "property",
     "type": "Integer"
@@ -3655,6 +4345,16 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "next_member_row": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "next_seat_row": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "on_behalf_of": {
     "default": "",
@@ -3751,6 +4451,7 @@
   "version": 4
  },
  "ProposalEdge": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -3777,6 +4478,7 @@
   "version": 1
  },
  "Quarter": {
+  "alias": "id",
   "fields": {
    "codex_id": {
     "default": "",
@@ -3792,6 +4494,16 @@
     "default": "\"unknown\"",
     "kind": "property",
     "type": "String"
+   },
+   "homes_listed": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "homes_taken": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "id": {
     "has_default": false,
@@ -3846,6 +4558,7 @@
   "version": 1
  },
  "Realm": {
+  "alias": "id",
   "fields": {
    "accounting_currency": {
     "default": "",
@@ -3854,6 +4567,11 @@
    },
    "accounting_currency_decimals": {
     "default": 8,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "accounting_currency_rounding": {
+    "has_default": false,
     "kind": "property",
     "type": "Integer"
    },
@@ -3897,6 +4615,27 @@
     "default": 0,
     "kind": "property",
     "type": "Integer"
+   },
+   "email_epoch": {
+    "default": 1,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_senders": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "email_topics": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[\"*\"]",
+    "kind": "property",
+    "type": "Json"
    },
    "federation_codex": {
     "default": "",
@@ -4112,6 +4851,11 @@
     "kind": "property",
     "type": "Json"
    },
+   "unlisted": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
    "welcome_message": {
     "default": "",
     "kind": "property",
@@ -4137,7 +4881,25 @@
   },
   "version": 2
  },
+ "RealmSecret": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "value": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Registry": {
+  "alias": "id",
   "fields": {
    "description": {
     "default": "",
@@ -4159,6 +4921,7 @@
   "version": 1
  },
  "Release": {
+  "alias": "id",
   "fields": {
    "calendar": {
     "default": "",
@@ -4226,7 +4989,13 @@
   "version": 1
  },
  "Request": {
+  "alias": "id",
   "fields": {
+   "assignee": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "body": {
     "constraints": {
      "max_length": 65536
@@ -4246,6 +5015,11 @@
     "type": "Integer"
    },
    "decision": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "department": {
     "default": "",
     "kind": "property",
     "type": "String"
@@ -4284,17 +5058,41 @@
     "default": "filed",
     "kind": "property",
     "type": "String"
+   },
+   "subject": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "RetiredDepartment": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "retired_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    }
   },
   "relationships": {},
   "version": 1
  },
  "Row": {
+  "alias": null,
   "fields": {},
   "relationships": {},
   "version": 1
  },
  "SignedDocument": {
+  "alias": "id",
   "fields": {
    "canonical": {
     "default": "",
@@ -4339,6 +5137,7 @@
   "version": 1
  },
  "SourceRecord": {
+  "alias": "id",
   "fields": {
    "checked_at": {
     "default": 0,
@@ -4368,6 +5167,7 @@
   "version": 1
  },
  "Sweep": {
+  "alias": "id",
   "fields": {
    "amount": {
     "default": 0,
@@ -4409,6 +5209,11 @@
     "kind": "property",
     "type": "String"
    },
+   "log_from": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
+   },
    "quarter": {
     "default": "",
     "kind": "property",
@@ -4428,6 +5233,16 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "sent_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "searched_to": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
    },
    "status": {
     "default": "sending",
@@ -4460,6 +5275,7 @@
   "version": 1
  },
  "SyncChange": {
+  "alias": "id",
   "fields": {
    "at": {
     "default": 0,
@@ -4496,6 +5312,7 @@
   "version": 1
  },
  "SyncSource": {
+  "alias": "id",
   "fields": {
    "check_error": {
     "default": "",
@@ -4578,6 +5395,7 @@
   "version": 1
  },
  "Task": {
+  "alias": "name",
   "fields": {
    "metadata": {
     "constraints": {
@@ -4635,6 +5453,7 @@
   "version": 1
  },
  "TaskExecution": {
+  "alias": "name",
   "fields": {
    "completed_at": {
     "default": 0,
@@ -4683,6 +5502,7 @@
   "version": 1
  },
  "TaskSchedule": {
+  "alias": "name",
   "fields": {
    "disabled": {
     "has_default": false,
@@ -4725,6 +5545,7 @@
   "version": 1
  },
  "TaskStep": {
+  "alias": null,
   "fields": {
    "run_next_after": {
     "default": 0,
@@ -4764,6 +5585,7 @@
   "version": 1
  },
  "TaxDeclaration": {
+  "alias": "id",
   "fields": {
    "amount": {
     "default": 0,
@@ -4810,6 +5632,7 @@
   "version": 1
  },
  "TaxPolicy": {
+  "alias": "id",
   "fields": {
    "adopted_at": {
     "default": 0,
@@ -4858,6 +5681,7 @@
   "version": 3
  },
  "Tender": {
+  "alias": "id",
   "fields": {
    "closes_at": {
     "default": 0,
@@ -4959,6 +5783,7 @@
   "version": 4
  },
  "Token": {
+  "alias": "name",
   "fields": {
    "decimals": {
     "default": 8,
@@ -5021,6 +5846,7 @@
   "version": 1
  },
  "Trade": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -5055,6 +5881,7 @@
   "version": 1
  },
  "Transfer": {
+  "alias": "id",
   "fields": {
    "amount": {
     "default": 0,
@@ -5106,10 +5933,25 @@
     "kind": "property",
     "type": "String"
    },
+   "salary": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "seat": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "sender": {
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "sent_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "status": {
     "default": "sending",
@@ -5147,6 +5989,7 @@
   "version": 2
  },
  "Treasury": {
+  "alias": "id",
   "fields": {
    "config": {
     "constraints": {
@@ -5176,6 +6019,14 @@
     "kind": "property",
     "type": "String"
    },
+   "payrolls_done": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
    "uncollected": {
     "default": 0,
     "kind": "property",
@@ -5194,6 +6045,7 @@
   "version": 1
  },
  "User": {
+  "alias": "id",
   "fields": {
    "avatar": {
     "default": "",
@@ -5254,6 +6106,7 @@
   "version": 1
  },
  "UserPicture": {
+  "alias": "id",
   "fields": {
    "data": {
     "default": "",
@@ -5270,6 +6123,7 @@
   "version": 1
  },
  "UserProfile": {
+  "alias": "id",
   "fields": {
    "allowed_to": {
     "constraints": {
@@ -5320,6 +6174,7 @@
   "version": 1
  },
  "Verdict": {
+  "alias": "id",
   "fields": {
    "contract": {
     "default": "",
@@ -5378,6 +6233,7 @@
   "version": 1
  },
  "VerifierRequest": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -5404,6 +6260,7 @@
   "version": 1
  },
  "Vote": {
+  "alias": "id",
   "fields": {
    "cast_at": {
     "default": 0,
@@ -5448,6 +6305,7 @@
   "version": 1
  },
  "WalletBalance": {
+  "alias": null,
   "fields": {
    "amount": {
     "default": 0,
@@ -5475,6 +6333,7 @@
   "version": 1
  },
  "WalletSubaccount": {
+  "alias": "label",
   "fields": {
    "balance": {
     "default": 0,
@@ -5510,6 +6369,7 @@
   "version": 1
  },
  "WalletTransfer": {
+  "alias": null,
   "fields": {
    "amount": {
     "default": 0,
@@ -5571,6 +6431,7 @@
   "version": 1
  },
  "Zone": {
+  "alias": "id",
   "fields": {
    "defined": {
     "default": false,

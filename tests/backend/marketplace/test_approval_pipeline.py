@@ -10,6 +10,8 @@ Three properties the marketplace has to hold up:
      an approval only counts once the file registry has accepted it.
 """
 
+import pytest
+
 from marketplace_backend.api import approval as approval_api
 from marketplace_backend.api import codices as codices_api
 from marketplace_backend.api import config as config_api
@@ -20,13 +22,22 @@ from marketplace_backend.api import verification as verification_api
 DEV = "dev-principal"
 REVIEWER = "reviewer-principal"
 OUTSIDER = "outsider-principal"
-REGISTRY = "registry-cai"
+REGISTRY = "rrkah-fqaaa-aaaaa-aaaaq-cai"  # any canister id
+# The package digest a reviewer saw (any well-formed one: the registry, faked here, is what checks it)
+DIGEST = "sha256:" + "ab" * 32
 YEAR_SECONDS = 365 * 24 * 3600
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _configured_registry(as_caller):
+    """The marketplace's own registry: a review goes there, whatever the listing names."""
+    as_caller("controller", controller=True)
+    assert config_api.set_file_registry_canister_id(REGISTRY)["success"]
 
 
 def license_for(principal, as_caller):
@@ -80,16 +91,21 @@ class FakeRegistry:
         return self.response
 
 
-def run_review(monkeypatch, registry, **kwargs):
-    """Drive api.approval.review_listing, intercepting its outbound call."""
+def run_review(monkeypatch, registry, review=None, **kwargs):
+    """Drive a review (api.approval.review_package unless ``review`` names another), intercepting its outbound call.
+    An approval names version 1.0.0 and DIGEST unless the test gives others."""
     monkeypatch.setattr(
         approval_api, "FileRegistryService", lambda principal: registry
     )
     monkeypatch.setattr(
         approval_api.Principal, "from_str", staticmethod(lambda v: v), raising=False
     )
+    if review is None:
+        review = approval_api.review_package
+        kwargs.setdefault("version", "1.0.0")
+        kwargs.setdefault("digest", DIGEST if kwargs.get("approve") else "")
 
-    generator = approval_api.review_listing(**kwargs)
+    generator = review(**kwargs)
     to_send = None
     while True:
         try:
@@ -209,11 +225,31 @@ def test_reviewers_are_separate_from_controllers(as_caller):
     assert config_api.is_reviewer(OUTSIDER) is False
 
 
-def test_only_an_admin_can_appoint_reviewers(as_caller):
+def test_only_a_controller_can_appoint_reviewers(as_caller):
     as_caller(REVIEWER)
     r = config_api.add_reviewer(OUTSIDER)
     assert r["success"] is False
-    assert "admins only" in r["error"]
+    assert "controller-only" in r["error"]
+
+
+def test_an_admin_who_hands_its_own_listing_over_cannot_approve_it(as_caller, monkeypatch):
+    """One key must not both publish and approve: an admin publishes, hands the listing to another principal at once
+    (transfer_listing), and is then refused as no reviewer; the registry is not called."""
+    from marketplace_backend.api import developers as developers_api
+
+    from .conftest import settle
+
+    as_caller("controller", controller=True)
+    assert config_api.add_admin("admin-principal")["success"]
+    license_for("admin-principal", as_caller)
+    assert publish_extension("admin-principal")["success"]
+    handed = settle(developers_api.transfer_listing("admin-principal", "ext", "voting", OUTSIDER))
+    assert handed["action"] == "transferred", handed
+    registry = FakeRegistry()
+    r = run_review(monkeypatch, registry, caller="admin-principal", item_kind="ext", item_id="voting", approve=True,
+                   notes="")
+    assert r["success"] is False and "reviewers only" in r["error"]
+    assert registry.calls == []
 
 
 def test_a_removed_reviewer_loses_the_right(as_caller):
@@ -285,6 +321,7 @@ def test_approving_stamps_the_namespace_in_the_registry(as_caller, monkeypatch):
     sent = registry.calls[0]
     assert '"namespace": "ext/voting/1.0.0"' in sent
     assert '"status": "approved"' in sent
+    assert f'"digest": "{DIGEST}"' in sent
     assert "reviewed the diff" in sent
     assert status_of("voting")["verification_status"] == "verified"
 
@@ -298,6 +335,7 @@ def test_rejecting_records_a_rejection(as_caller, monkeypatch):
     r = run_review(
         monkeypatch,
         registry,
+        review=approval_api.review_listing,  # a rejection names no digest, so the old name still takes it
         caller=REVIEWER,
         item_kind="ext",
         item_id="voting",
@@ -333,24 +371,34 @@ def test_a_registry_refusal_leaves_the_listing_unapproved(as_caller, monkeypatch
     assert status_of("voting")["verification_status"] == "pending_review"
 
 
-def test_a_listing_without_a_namespace_cannot_be_approved(as_caller, monkeypatch):
+def test_the_review_goes_to_the_configured_registry_and_the_namespace_of_the_version_whatever_the_listing_names(
+    as_caller, monkeypatch
+):
     license_for(DEV, as_caller)
-    publish_extension(DEV, namespace="")
+    publish_extension(DEV, namespace="ext/something-else/9.9.9")
+    from marketplace_backend.core.models import ExtensionListingEntity
+
+    ExtensionListingEntity["voting"].file_registry_canister_id = "publishers-own-cai"
+    as_caller("controller", controller=True)
+    assert config_api.set_file_registry_canister_id(REGISTRY)["success"]
+    asked = []
+    monkeypatch.setattr(approval_api.Principal, "from_str", staticmethod(lambda v: asked.append(v) or v),
+                        raising=False)
 
     as_caller(REVIEWER, controller=True)
     registry = FakeRegistry()
-    r = run_review(
-        monkeypatch,
-        registry,
-        caller=REVIEWER,
-        item_kind="ext",
-        item_id="voting",
-        approve=True,
-        notes="",
-    )
-    assert r["success"] is False
-    assert "nothing to approve" in r["error"]
-    assert registry.calls == []
+    monkeypatch.setattr(approval_api, "FileRegistryService", lambda principal: registry)
+    generator = approval_api.review_package(caller=REVIEWER, item_kind="ext", item_id="voting", version="1.0.0",
+                                            digest=DIGEST, approve=True, notes="")
+    try:
+        generator.send(None)
+        generator.send(registry.response)
+    except StopIteration as stop:
+        r = stop.value
+
+    assert r["success"] is True, r
+    assert asked == [REGISTRY]
+    assert '"namespace": "ext/voting/1.0.0"' in registry.calls[0]
 
 
 def test_the_review_queue_shows_submissions(as_caller):

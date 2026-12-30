@@ -124,7 +124,7 @@ def test_a_later_change_to_a_zone_west_of_utc_moves_the_first_day_back_and_one_t
     world.build()
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("setup_launch", "frank")
+    world.launch("frank")
     ok("realm_configure", "ctl", timezone="Asia/Tokyo")
     assert issue()["first_day"] == "2026-11-09"
     ok("realm_configure", "ctl", timezone="America/Los_Angeles")
@@ -136,7 +136,7 @@ def test_a_zone_change_after_the_realm_has_run_for_days_moves_no_first_day():
     world.build()
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("setup_launch", "frank")
+    world.launch("frank")
     at(2026, 11, 9, 1)
     ok("realm_configure", "ctl", timezone="America/New_York")
     assert issue()["first_day"] == "2026-11-01" and issue()["day"] == "2026-11-08" and issue()["number"] == 8

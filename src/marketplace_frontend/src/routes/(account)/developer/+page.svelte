@@ -1,10 +1,13 @@
 <script lang="ts">import { _ } from "svelte-i18n";
 import VerifiedBadge from "$lib/components/VerifiedBadge.svelte";
 import Spinner from "$lib/components/Spinner.svelte";
+import DeveloperTerms from "$lib/components/DeveloperTerms.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
-import { ACCOUNT_ALPHA, CONFIG } from "$lib/config";
+import { ALPHA_RELEASE, CONFIG } from "$lib/config";
+import { CONTACT_EMAIL, licenseRequestMailto } from "$lib/contact";
 import { marketplaceClient } from "$lib/marketplace-client";
 import { formatTimeAgo, formatCount, formatPriceUsd } from "$lib/format";
+import { httpsUrl } from "$lib/safe-url";
 let loading = false;
 let error = "";
 let license = null;
@@ -12,7 +15,10 @@ let pricing = { license_price_usd_cents: 0, license_duration_seconds: 0 };
 let myExtensions = [];
 let myCodices = [];
 let myAssistants = [];
+let offers = { to_me: [], by_me: [] };
+let offerBusy = "";
 let buyingLicense = false;
+let termsAccepted = false;
 let licenseError = "";
 $: void load($isAuthenticated);
 async function load(_authed) {
@@ -31,14 +37,28 @@ async function load(_authed) {
     myExtensions = await marketplaceClient.getMyExtensions();
     myCodices = await marketplaceClient.getMyCodices();
     myAssistants = await marketplaceClient.getMyAssistants();
+    offers = await marketplaceClient.getMyTransferOffers();
   } catch (e) {
     error = e?.message ?? String(e);
   } finally {
     loading = false;
   }
 }
+async function onOffer(o, accept) {
+  if (offerBusy) return;
+  offerBusy = `${o.item_kind}:${o.item_id}`;
+  try {
+    if (accept) await marketplaceClient.acceptListingTransfer(o.item_kind, o.item_id);
+    else await marketplaceClient.cancelListingTransfer(o.item_kind, o.item_id);
+    await load(true);
+  } catch (e) {
+    alert($_("developer.offer_failed", { values: { error: e?.message ?? String(e) } }));
+  } finally {
+    offerBusy = "";
+  }
+}
 async function buyLicense() {
-  if (ACCOUNT_ALPHA || buyingLicense || !$principalStore) return;
+  if (ALPHA_RELEASE || !CONFIG.billing_service_url || buyingLicense || !$principalStore) return;
   buyingLicense = true;
   licenseError = "";
   try {
@@ -58,8 +78,10 @@ async function buyLicense() {
       throw new Error(`HTTP ${resp.status}${txt ? `: ${txt}` : ""}`);
     }
     const data = await resp.json();
-    if (!data.checkout_url) throw new Error("billing service returned no checkout_url");
-    window.location.href = data.checkout_url;
+    // Only an https address leaves this page: the billing service's answer decides where the browser goes
+    const checkout = httpsUrl(data.checkout_url);
+    if (!checkout) throw new Error("billing service returned no https checkout_url");
+    window.location.href = checkout;
   } catch (e) {
     licenseError = $_("developer.billing_unavailable", { values: { error: e?.message ?? e } });
   } finally {
@@ -90,6 +112,7 @@ async function delist(kind, id) {
 <header class="head">
   <h1>{$_('developer.title')}</h1>
   <p>{$_('developer.subtitle')}</p>
+  <p class="muted small">{$_('card.installs_note')}</p>
 </header>
 
 {#if !$isAuthenticated}
@@ -119,25 +142,54 @@ async function delist(kind, id) {
         <li>{$_('developer.benefit_2')}</li>
         <li>{$_('developer.benefit_3')}</li>
       </ul>
-      <p class="price">
-        {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
-      </p>
-      {#if ACCOUNT_ALPHA}
-        <p class="small">{$_('developer.license_by_admin')}</p>
-        <p class="small"><code class="principal">{$principalStore?.toText() ?? ''}</code></p>
-      {:else}
-        <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
-          {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
-        </button>
-        {#if licenseError}
-          <p class="license-error">{licenseError}</p>
+      <DeveloperTerms bind:accepted={termsAccepted}>
+        <p class="small muted">{$_('developer.terms_first')}</p>
+      </DeveloperTerms>
+      {#if termsAccepted}
+        {#if ALPHA_RELEASE || !CONFIG.billing_service_url}
+          <p>
+            {$_('developer.request_license')}
+            <a class="link" href={licenseRequestMailto($principalStore?.toText() ?? '')}>{CONTACT_EMAIL}</a>
+          </p>
+        {:else}
+          <p class="price">
+            {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
+          </p>
+          <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
+            {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
+          </button>
+          {#if licenseError}
+            <p class="license-error">{licenseError}</p>
+          {/if}
+          <p class="small muted">
+            {$_('developer.billing_note', { values: { url: CONFIG.billing_service_url } })}
+          </p>
         {/if}
-        <p class="small muted">
-          {$_('developer.billing_note', { values: { url: CONFIG.billing_service_url } })}
-        </p>
       {/if}
     {/if}
   </section>
+
+  {#if offers.to_me.length || offers.by_me.length}
+    <section class="card">
+      <h2>{$_('developer.offers_h')}</h2>
+      {#each offers.to_me as o (o.item_kind + ':' + o.item_id)}
+        <p>
+          {$_('developer.offer_to_me', { values: { id: o.item_id, kind: o.item_kind, from: o.offered_by } })}
+          {#if o.along}{$_('developer.offer_along', { values: { along: o.along } })}{/if}
+          <button class="btn primary tiny" disabled={!!offerBusy} on:click={() => onOffer(o, true)}>{$_('developer.offer_accept')}</button>
+          <button class="btn tiny" disabled={!!offerBusy} on:click={() => onOffer(o, false)}>{$_('developer.offer_decline')}</button>
+        </p>
+      {/each}
+      {#each offers.by_me as o (o.item_kind + ':' + o.item_id)}
+        <p>
+          {$_('developer.offer_by_me', { values: { id: o.item_id, kind: o.item_kind, to: o.offered_to } })}
+          {#if o.along}{$_('developer.offer_along', { values: { along: o.along } })}{/if}
+          <button class="btn tiny" disabled={!!offerBusy} on:click={() => onOffer(o, false)}>{$_('developer.offer_withdraw')}</button>
+        </p>
+      {/each}
+      <p class="muted">{$_('developer.offer_note')}</p>
+    </section>
+  {/if}
 
   <section class="card">
     <h2>{$_('developer.my_extensions', { values: { count: myExtensions.length } })}</h2>
@@ -145,7 +197,7 @@ async function delist(kind, id) {
       <p class="muted">{$_('developer.none_ext')} <a href="/upload">{$_('developer.upload_one')}</a></p>
     {:else}
       <table>
-        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
+        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th title={$_('card.installs_note')}>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
         <tbody>
           {#each myExtensions as e (e.extension_id)}
             <tr>
@@ -174,7 +226,7 @@ async function delist(kind, id) {
       <p class="muted">{$_('developer.none_codex')} <a href="/upload">{$_('developer.upload_one')}</a></p>
     {:else}
       <table>
-        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
+        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th title={$_('card.installs_note')}>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
         <tbody>
           {#each myCodices as c (c.codex_id)}
             <tr>
@@ -203,7 +255,7 @@ async function delist(kind, id) {
       <p class="muted">{$_('developer.none_assistant')} <a href="/upload">{$_('developer.upload_one')}</a></p>
     {:else}
       <table>
-        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
+        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th title={$_('card.installs_note')}>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
         <tbody>
           {#each myAssistants as a (a.assistant_id)}
             <tr>
@@ -238,7 +290,6 @@ async function delist(kind, id) {
   .card h2 { margin: 0 0 0.85rem; font-size: 1.1rem; }
   .ok { color: var(--success); font-weight: 500; }
   .price { font-size: 1.5rem; font-weight: 700; margin: 0.85rem 0; color: var(--text); }
-  .principal { word-break: break-all; }
   .license-error {
     margin: 0.75rem 0 0;
     padding: 0.65rem 0.85rem;

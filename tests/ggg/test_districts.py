@@ -188,14 +188,15 @@ def test_a_quarter_defines_the_capitals_zones_by_id_so_a_repeat_creates_nothing(
     assert Zone.count() == before and (Zone["riverside"].name, Zone["riverside"].population) == ("Ribera", 1)
 
 
-def test_a_quarters_own_zone_stays_and_a_members_home_cell_is_left_alone(monkeypatch):
+def test_a_quarters_own_zone_stays_and_a_members_home_cell_under_a_capitals_zone_becomes_it(monkeypatch):
     quarter(monkeypatch, "north", "south")
     ok("zone_define", "ctl", zone="harbour", name="Harbour", kind="district")
     ok("zone_set", "alice", zone="871f1d489ffffff")
-    sent_by_the_capital(("871f1d489ffffff", "Not a district"), ("riverside", "Riverside"))
+    sent_by_the_capital(("871f1d489ffffff", "Old Town"), ("riverside", "Riverside"))
     ok("quarter_sync", "ctl")
     assert Zone["harbour"].defined and Zone["riverside"].defined  # the quarter's own stays; the next one still arrives
-    assert (Zone["871f1d489ffffff"].defined, Zone["871f1d489ffffff"].user) == (False, "alice")
+    taken = Zone["871f1d489ffffff"]
+    assert (taken.defined, taken.user, taken.name) == (True, "", "Old Town")  # a member's cell blocks no district
 
 
 def test_the_typed_join_targets_takes_the_zone_and_a_caller_with_no_argument_still_works():

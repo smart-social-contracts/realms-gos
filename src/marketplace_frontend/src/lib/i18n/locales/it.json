@@ -1,4 +1,19 @@
 {
+  "test_mode": {
+    "banner": "Build di test, modalità test: niente qui è reale.",
+    "banner_signed_in": "Build di test, modalità test: hai effettuato l'accesso con una chiave di test pubblica che chiunque può usare. Niente qui è reale."
+  },
+  "environment_bar": {
+    "caution": "ATTENZIONE:",
+    "staging": {
+      "label": "Staging",
+      "message": "Ambiente di test"
+    },
+    "unknown": {
+      "label": "Ambiente sconosciuto",
+      "message": "Questo sito non è configurato correttamente"
+    }
+  },
   "lang": {
     "select": "Lingua"
   },
@@ -10,6 +25,7 @@
     "developer": "Sviluppatore",
     "admin": "Amministrazione",
     "sign_in": "Accedi",
+    "signing_in": "Accesso in corso…",
     "sign_out": "Esci",
     "about": "Informazioni",
     "forum": "Forum"
@@ -42,7 +58,8 @@
     "verified_help": "Gli annunci verificati sono stati esaminati dal team di Realms per sicurezza e autenticità. Attiva questa opzione per nascondere gli invii non esaminati.",
     "verified_help_label": "Cosa significa verificato?",
     "all": "Tutti",
-    "language": "Lingua"
+    "language": "Lingua",
+    "reindexing": "Il marketplace sta reindicizzando le sue inserzioni dopo un aggiornamento. Per qualche istante questo elenco può omettere inserzioni verificate."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -59,8 +76,6 @@
     "what_is_this": "Che cos'è?"
   },
   "discover": {
-    "title": "Migliora l'esperienza dei membri del tuo realm.",
-    "subtitle": "Trova le estensioni, i codici e gli assistenti IA che alimentano i Realms.",
     "load_error": "Impossibile caricare gli annunci: {error}",
     "empty_title": "Ancora nulla qui",
     "publish_ext": "Sii il primo a pubblicare un’estensione.",
@@ -75,6 +90,7 @@
     "by": "di",
     "free": "Gratis",
     "installs": "{count} installazioni",
+    "installs_note": "Le installazioni contano ogni account con accesso una sola volta, per quante volte installi.",
     "like": "Mi piace",
     "unlike": "Non mi piace più",
     "sign_in_to_like": "Accedi per mettere mi piace"
@@ -172,7 +188,7 @@
     "edit_new_version": "Modifica / nuova versione",
     "delist": "Rimuovi",
     "curator_notes": "Note del curatore:",
-    "audit_requested": "Audit richiesto. Smart Social Contracts lo esaminerà.",
+    "audit_requested": "Audit richiesto. Il tuo annuncio è in attesa di revisione.",
     "delisted": "Rimosso.",
     "delist_confirm": "Rimuovere '{id}'? Verrà eliminato dagli elenchi e dalle classifiche.",
     "purchase_failed": "Acquisto non riuscito: {error}",
@@ -210,7 +226,8 @@
     "description": "descrizione",
     "icon": "icona (emoji o nome breve)",
     "categories": "categorie (separate da virgole)",
-    "price": "prezzo (centesimi USD — solo visualizzazione, nessun trasferimento on-chain)",
+    "price": "prezzo (ICP — solo visualizzazione, nessun trasferimento on-chain)",
+    "price_invalid": "Il prezzo è in ICP: un numero con al massimo 8 decimali, ad esempio 1.5.",
     "namespace": "spazio dei nomi file_registry:",
     "namespace_hint": "(imposta id e versione)",
     "next": "Avanti →",
@@ -270,16 +287,27 @@
   },
   "developer": {
     "title": "Sviluppatore",
+    "offers_h": "Inserzioni offerte",
+    "offer_to_me": "{from} ti offre {kind} {id}.",
+    "offer_by_me": "Hai offerto {kind} {id} a {to}.",
+    "offer_along": "{along} cambia proprietario con essa.",
+    "offer_accept": "Accetta",
+    "offer_decline": "Rifiuta",
+    "offer_withdraw": "Ritira",
+    "offer_note": "Un'inserzione cambia proprietario quando lo sviluppatore a cui è offerta la accetta, con una licenza da sviluppatore, entro 30 giorni. Versione e revisione restano invariate.",
+    "offer_failed": "Non ha funzionato: {error}",
     "subtitle": "Stato della licenza, i tuoi elementi pubblicati e le richieste di audit.",
     "signin_body": "Accedi con Internet Identity per gestire i tuoi annunci.",
     "license_h": "Licenza da sviluppatore",
     "active_until": "Attiva fino al {date}",
     "paid_via": " — pagata tramite {method}",
-    "license_grants": "La licenza ti dà accesso al flusso di audit. Chiunque può pubblicare senza di essa.",
+    "terms_first": "Per richiedere una licenza, accetta prima i termini per gli sviluppatori.",
+    "terms_failed": "Non è stato possibile caricare i termini per gli sviluppatori, quindi non puoi ancora continuare.",
+    "license_grants": "Con la tua licenza puoi pubblicare annunci e richiederne l’audit.",
     "no_license": "Nessuna licenza attiva.",
-    "benefit_1": "Ottieni audit e approvazione da Smart Social Contracts",
-    "benefit_2": "Mostra un badge \"Verificato\" sui tuoi annunci",
-    "benefit_3": "Compari nei filtri e nelle classifiche solo verificati",
+    "benefit_1": "Sottoponi ad audit le tue estensioni, i tuoi codici e i tuoi assistenti",
+    "benefit_2": "Mostra un badge \"Verificato\" su ogni annuncio che supera l’audit",
+    "benefit_3": "Compari nelle ricerche e nelle classifiche di soli verificati",
     "per_month": "{price} / mese",
     "pay_card": "Paga con carta di credito →",
     "redirecting": "Reindirizzamento…",
@@ -303,7 +331,7 @@
     "could_not_audit": "Impossibile richiedere l’audit: {error}",
     "could_not_delist": "Impossibile rimuovere: {error}",
     "delist_confirm": "Rimuovere {kind} '{id}'?",
-    "license_by_admin": "In questo ambiente le licenze da sviluppatore le concede un amministratore. Inviagli il tuo principal:"
+    "request_license": "Per richiedere una licenza, invia un'email a"
   },
   "admin": {
     "title": "Admin",
@@ -353,6 +381,19 @@
     "relist": "Ripubblica",
     "transfer": "Trasferisci",
     "approve_prompt": "Note di approvazione (facoltative):",
+    "review_title": "Esamina {name} {version}",
+    "review_loading": "Lettura del pacchetto dal registro file del marketplace…",
+    "review_failed": "Impossibile leggere il pacchetto: {error}",
+    "review_namespace": "Spazio dei nomi del registro",
+    "review_version": "Versione",
+    "review_digest": "Digest del pacchetto",
+    "review_files": "File che un realm installa",
+    "review_show": "Mostra",
+    "review_hide": "Nascondi",
+    "review_content_note": "Quello che si apre qui è il contenuto degli stessi byte da cui è calcolato il digest qui sopra, letti una sola volta: ciò che legge è ciò che approva.",
+    "review_binary": "File binario, non mostrato come testo. I suoi primi byte: {head}",
+    "review_confirm": "Approva questo pacchetto",
+    "review_cancel": "Annulla",
     "reject_prompt": "Motivo del rifiuto:",
     "reset_note": "Rimesso in coda di revisione da un admin",
     "delist_confirm": "Ritirare '{id}'? Sparirà dal marketplace finché non viene ripubblicato.",
@@ -377,6 +418,7 @@
     "grant_days_prompt": "Giorni da aggiungere alla licenza:",
     "revoke_confirm": "Revocare la licenza di {who}?",
     "suspend_prompt": "Motivo della sospensione (visibile agli admin):",
+    "suspend_listings_up": "{count} delle sue inserzioni restano online dopo la sospensione. Ritirarle anche? OK le ritira; Annulla le lascia.",
     "rename_prompt": "Nome pubblico (lascia vuoto per rimuoverlo):",
     "listings_legend": "Colonna Elementi: estensioni / codici / assistenti. Un utente sospeso non può pubblicare, aggiornare né richiedere audit; ritira i suoi elementi separatamente.",
     "grant_h": "Concedi una licenza a qualsiasi principal",
@@ -389,7 +431,7 @@
     "admins_note": "Solo i controller del canister possono aggiungere o rimuovere admin, con una chiamata al canister. I controller sono admin senza comparire nell'elenco.",
     "no_admins": "Nessun admin in elenco: solo i controller possono usare questa sezione.",
     "reviewers_h": "Revisori ({count})",
-    "reviewers_note": "I revisori possono approvare e rifiutare gli invii, ma non gestiscono altro. Gli admin sono già revisori.",
+    "reviewers_note": "I revisori possono approvare e rifiutare gli invii, ma non gestiscono altro. Solo un controller li nomina; un admin non è revisore.",
     "remove": "Rimuovi",
     "add_reviewer": "Aggiungi revisore",
     "config_h": "Impostazioni del canister",
@@ -405,131 +447,162 @@
       "subtitle1": "• Lancia un'amministrazione pubblica completa in pochi minuti",
       "subtitle2": "• Verificabile. Inviolabile. Efficiente",
       "subtitle3": "• Progettato per eliminare corruzione e inefficienze",
-      "tryDemo": "Prova la Demo",
-      "requestInvite": "Richiedi Codice di Invito",
-      "alphaBadge": "Alpha — Accesso Anticipato"
+      "tryDemo": "Prova la demo",
+      "heading": "Che cos'è un Sistema Operativo di Governance?",
+      "watchIntro": "Guarda l'introduzione (9 min, in inglese)",
+      "demoNote": "Puoi esplorare la demo senza un account. Per partecipare serve un invito.",
+      "what": "Immagina il nostro mondo come un computer. Il suo sistema operativo sono le istituzioni pubbliche: governi, parlamenti, tribunali e le regole che producono. Un Sistema Operativo di Governance, o GOS, è un software che esegue i processi critici di una città o di un paese in modo trasparente e verificabile, su una rete decentralizzata di computer.",
+      "why": "È importante perché oggi quel sistema operativo viene hackerato. Nella teoria dei giochi si chiama defezione: violare le regole a proprio vantaggio. Con l'IA, la defezione può avere un impatto globale che non si può annullare. Non può esserci un'IA sicura senza istituzioni affidabili, e non possono esserci istituzioni affidabili se la defezione conviene. Un GOS rende costosa la defezione, così la cooperazione conviene e può estendersi al mondo intero.",
+      "realms": "Realms GOS è un Sistema Operativo di Governance che puoi provare oggi. È gratuito e open source."
+    },
+    "world": {
+      "title": "Il nostro mondo è un computer. È stato hackerato.",
+      "design": "Le risorse naturali sono l'hardware. Le istituzioni pubbliche sono il sistema operativo. I servizi e le aziende sono le applicazioni che ci girano sopra, e tutti noi siamo gli utenti. Questo è il progetto sulla carta, e la sua forma è più o meno la stessa ovunque.",
+      "capture": "Ma a volte il sistema viene catturato: il potere finisce per servire pochi utenti invece della maggioranza. In termini informatici, è stato hackerato. Pesi e contrappesi cercano di annullare la cattura, ma troppo spesso il potere resta in mano altrui. Il danno si estende a tutti i livelli, finché gli utenti smettono di fidarsi del sistema.",
+      "sides": "Niente di tutto questo riguarda la destra o la sinistra. Molti degli scontri politici di oggi sono il sintomo di un sistema operativo carente.",
+      "alt": "Il mondo come un computer, in quattro livelli. Le istituzioni diventano rosse, e il rosso si estende alla terra, ai servizi e alle persone.",
+      "layers": [
+        {
+          "name": "Utenti",
+          "note": "persone come te e me"
+        },
+        {
+          "name": "Applicazioni",
+          "note": "servizi pubblici e aziende"
+        },
+        {
+          "name": "Sistema operativo",
+          "note": "istituzioni: governi, legislazione, regolamenti"
+        },
+        {
+          "name": "Hardware",
+          "note": "terra, energia, acqua, materiali"
+        }
+      ],
+      "callouts": [
+        {
+          "name": "Cattura",
+          "note": "quando il potere finisce per servire pochi"
+        },
+        {
+          "name": "Burocrazia",
+          "note": "scartoffie, troppi livelli, niente si muove"
+        }
+      ]
+    },
+    "hack": {
+      "title": "Come viene hackerato il sistema",
+      "intro": "La governance è un flusso di atti, e ogni atto ha le stesse cinque parti: A fa B a C, sotto lo sguardo di D, e ciò tocca E. Per esempio, un ufficio pubblico paga un'azienda per un servizio.",
+      "action": "L'atto",
+      "paper": "Sulla carta",
+      "hacked": "Hackerato",
+      "defection": "A, C e D possono tutti barare. Questa è la defezione, e nel sistema legacy di oggi il più delle volte costa poco. Più osservatori la rendono più difficile, ma anche loro possono essere catturati. Alla fine la defezione conviene spesso più della cooperazione.",
+      "alt": "E, il pubblico, paga le tasse ad A. A paga C, sotto lo sguardo di D. Poi A e C diventano rossi e il denaro torna da C ad A, mentre D chiude gli occhi.",
+      "rows": [
+        {
+          "letter": "A",
+          "role": "chi agisce",
+          "paper": "L'ufficio pubblico che ha bisogno del servizio.",
+          "hacked": "Dichiara l'emergenza e sospende la gara."
+        },
+        {
+          "letter": "B",
+          "role": "l'atto",
+          "paper": "Il pagamento del servizio.",
+          "hacked": "Il prezzo resta sigillato per cinque anni."
+        },
+        {
+          "letter": "C",
+          "role": "chi viene pagato",
+          "paper": "L'azienda che fornisce il servizio.",
+          "hacked": "Tre settimane di vita, e pagata in anticipo. Parte del denaro torna ad A."
+        },
+        {
+          "letter": "D",
+          "role": "chi vigila",
+          "paper": "Un revisore, un tribunale o un giornalista.",
+          "hacked": "Catturato anche lui, o guarda altrove."
+        },
+        {
+          "letter": "E",
+          "role": "il pubblico",
+          "paper": "Tutti quelli che ne sono toccati, e a cui appartengono i soldi.",
+          "hacked": "Paga, e forse non lo saprà mai."
+        }
+      ],
+      "cost": "Costo della defezione",
+      "low": "Basso"
+    },
+    "ai": {
+      "title": "Nell'era dell'IA conta più che mai",
+      "text": "L'IA concentra il potere economico e tecnologico. Questo apre la porta a forme di defezione senza precedenti, quelle che hanno un impatto globale e non si possono annullare.",
+      "commitment": "Quando l'intelligenza diventa abbondante, la risorsa scarsa è l'impegno credibile: la capacità di fare promesse e mantenerle, su larga scala e senza coercizione. Più ci addentriamo nella singolarità, più diventa urgente."
+    },
+    "gos": {
+      "title": "Non possiamo impedire di barare. Possiamo renderlo costoso.",
+      "text": "Un GOS esegue ogni atto attraverso una rete decentralizzata di computer. Li gestiscono molti operatori indipendenti, e si controllano a vicenda in ogni momento: se uno bara, gli altri lo correggono. E quando l'atto è visibile a tutti, il pubblico stesso diventa l'osservatore: D ed E sono allora la stessa cosa.",
+      "effect": "Hackerare il sistema richiede ora mezzi molto più costosi e sofisticati e, in pratica, non conviene. A lungo termine, la cooperazione, non la defezione, diventa il comportamento più redditizio.",
+      "limit": "Un GOS può mostrare chi ha deciso, chi è stato pagato e che cosa è stato registrato. Non può vedere se il ponte è stato davvero costruito: per questo il mondo ha ancora bisogno di testimoni onesti.",
+      "alt": "Dei computer si uniscono al pubblico, e l'atto B ora passa attraverso di loro. A, C ed E diventano verdi, e D, chi vigila, si unisce al pubblico: D + E. Quando un computer diventa rosso, gli altri lo correggono.",
+      "high": "Molto alto"
+    },
+    "scale": {
+      "title": "Cooperazione su scala mondiale",
+      "text": "Distribuire un software costa quasi zero. Con un GOS, anche costruire istituzioni di cui le persone possano fidarsi, cosa mai accaduta nella storia. La chiamiamo cooperazione su larga scala.",
+      "effect": "A livello globale, la defezione su quella scala, come le guerre e altre catastrofi causate dall'uomo, diventa molto più difficile da orchestrare, e la cooperazione diventa la strategia più redditizia.",
+      "alt": "Gli stessi quattro livelli. Le istituzioni diventano un Sistema Operativo di Governance, e il rosso lascia la terra, i servizi e le persone.",
+      "callouts": [
+        {
+          "name": "Abilita autonomia e cooperazione su larga scala",
+          "note": "Incentiva l'allineamento degli utenti (umani e macchine)"
+        },
+        {
+          "name": "Costruito su uno standard",
+          "note": "Fa emergere un ecosistema aperto di app di governance"
+        },
+        {
+          "name": "Sistema Operativo di Governance",
+          "note": "Costruito su tecnologia cloud decentralizzata"
+        }
+      ]
     },
     "mission": {
-      "title": "Cos'è Realms?",
-      "description": "<strong>Realms</strong> è una piattaforma software decentralizzata per la pubblica amministrazione — un Sistema Operativo di Governance (GOS) progettato per fornire servizi pubblici essenziali come giustizia, welfare sociale, registri di proprietà e altro. Dalle piccole città alle nazioni intere, permette alle comunità di progettare, gestire e far evolvere i propri sistemi di governance — liberi dalla corruzione e dalle inefficienze della burocrazia tradizionale. In questo modo, Realms apre una finestra verso un nuovo paradigma civilizzazionale chiamato <strong>Smart Social Contracts</strong>.",
-      "learnMore": "Scopri di più sui Smart Social Contracts",
-      "learnMoreUrl": "https://dshd5-wqaaa-aaaau-ac7wa-cai.icp0.io/"
+      "learnMoreUrl": "https://smartsocialcontracts.org",
+      "learnMore": "Leggi l'idea di fondo: Smart Social Contracts"
     },
-    "principles": {
-      "title": "Principi Fondamentali",
-      "intro": "Realms si basa sui seguenti 4 principi fondamentali per risolvere i problemi attuali delle nostre società.",
-      "transparency": {
-        "title": "Trasparenza",
-        "description": "La trasparenza crea fiducia tra il governo e il pubblico, poiché gli utenti possono vedere come vengono eseguiti i processi e dove vengono allocate le risorse, come il denaro delle tasse. La trasparenza aiuta anche a prevenire la corruzione e rafforza la legittimità delle istituzioni."
-      },
-      "efficiency": {
-        "title": "Efficienza",
-        "description": "L'efficienza implica fornire servizi in modo efficace minimizzando i costi e riducendo gli sprechi. Questo favorisce un forte senso di equità, rafforzando la fiducia pubblica nel sistema di governance. Di conseguenza, gli utenti sono più propensi a sostenere e rispettare gli obblighi fiscali."
-      },
-      "diversity": {
-        "title": "Diversità",
-        "description": "La diversità nella governance garantisce che sia rappresentata un'ampia gamma di prospettive. Questo porta a politiche più inclusive ed eque che soddisfano diverse esigenze sociali, favorendo la coesione sociale e riducendo l'emarginazione."
-      },
-      "resilience": {
-        "title": "Resilienza",
-        "description": "La resilienza consente ai sistemi di governance di rispondere alle crisi, adattarsi ai cambiamenti e riprendersi dalle battute d'arresto. Un sistema di governance resiliente garantisce stabilità e continuità, anche in tempi di stress, proteggendo il benessere sociale a lungo termine."
-      }
+    "realms": {
+      "title": "Realms GOS: un GOS che puoi provare oggi",
+      "text": "Realms GOS esegue i processi centrali di una pubblica amministrazione moderna: tasse e bilanci, proposte e votazioni, appalti pubblici, tribunali e registro fondiario. È fatto per accelerare il passaggio del mondo dalla governance legacy ai Sistemi Operativi di Governance, dal basso verso l'alto: prima le città, poi i paesi e, col tempo, il mondo intero.",
+      "globe": "gos.earth: ogni luce sul globo rappresenta una città, una regione o un paese.",
+      "codex": "Il codice: la legislazione scritta come software.",
+      "budget": "Il bilancio: i membri di un realm possono seguire ogni voce, dal previsto allo speso.",
+      "simulated": "Schermate della demo: le sue città sono simulate e il suo denaro è finto.",
+      "legislation": "Legislazione come software",
+      "network": "Una rete decentralizzata",
+      "standard": "Uno standard aperto",
+      "standardText": "Realms GOS segue GGG, lo standard Generalized Global Governance, così chiunque può creare applicazioni per esso, o GOS del tutto diversi che funzionano insieme a esso.",
+      "standardLink": "Leggi lo standard",
+      "legislationText": "Realms non impone alcuna forma di governo. Le regole di un realm sono software e formano il suo codice: parti da uno già pronto, come un parlamento o una democrazia diretta, e adattalo.",
+      "networkText": "Un realm gira sull'Internet Computer, una rete di data center indipendenti, non sui server di una sola azienda. Se una macchina si guasta, il realm continua a funzionare."
     },
-    "features": {
-      "title": "Come Funziona",
-      "subtitle": "Una panoramica semplice della tecnologia dietro Realms",
-      "internetComputer": {
-        "title": "Costruito sull'Internet Computer",
-        "description": "L'Internet Computer è un computer mondiale decentralizzato che funziona interamente on-chain — nessun server tradizionale, nessun punto di fallimento singolo. Questo significa che il tuo sistema di governance è sempre online, non appartiene a nessuna singola entità ed è immune alla censura o allo spegnimento."
-      },
-      "extensionSystem": {
-        "title": "Marketplace di Estensioni",
-        "description": "Personalizza il tuo realm con moduli pronti all'uso: sistemi di voto, gestione della tesoreria, registri fondiari, sistemi giudiziari, verifica dell'identità e altro. Le comunità possono condividere e adottare estensioni che funzionano per loro."
-      },
-      "secure": {
-        "title": "Sicuro e Trasparente",
-        "description": "Ogni decisione, ogni transazione, ogni regola viene registrata on-chain ed è verificabile pubblicamente. I cittadini possono verificare come vengono spese le tasse, seguire le proposte dalla presentazione all'esecuzione e verificare che le regole siano applicate equamente a tutti."
-      },
-      "developerFriendly": {
-        "title": "Governance Componibile",
-        "description": "Chiunque può progettare le proprie regole di governance — chiamate codici — combinando componenti esistenti come blocchi da costruzione. Nessuna programmazione richiesta per iniziare; seleziona semplicemente i moduli che si adattano alle esigenze della tua comunità."
-      },
-      "multiRealm": {
-        "title": "Mundus: Realm Connessi",
-        "description": "I Realm non esistono in isolamento. Attraverso Mundus, più sistemi di governance possono interoperare — condividendo cittadini, risorse o accordi. Pensalo come una rete di nazioni digitali che possono collaborare senza attriti."
-      },
-      "instantSetup": {
-        "title": "Clona e Distribuisci in Secondi",
-        "description": "Vedi un modello di governance che ti piace? Clonalo istantaneamente e adattalo alla tua comunità. Non c'è bisogno di costruire da zero — sistemi collaudati possono essere replicati e personalizzati in pochi secondi."
-      },
-      "aiGovernors": {
-        "title": "Governatori e Consulenti IA",
-        "description": "Sfrutta governatori e consulenti alimentati dall'IA che possono analizzare proposte, fornire raccomandazioni e persino eseguire compiti di governance di routine in modo autonomo — il tutto rimanendo trasparenti e responsabili verso i cittadini."
-      }
+    "openSource": {
+      "title": "Open source",
+      "description": "Il codice è pubblico, con licenza MIT. Leggilo, modificalo o esegui un realm sul tuo computer.",
+      "link": "Vedi il codice su GitHub"
     },
-    "forPeople": {
-      "title": "Per le Persone",
-      "subtitle": "Prendi il controllo della tua identità civica e partecipa a una governance trasparente",
-      "identity": {
-        "title": "Verifica la Tua Identità in Modo Privato",
-        "description": "Usando la tecnologia di prova a conoscenza zero, puoi dimostrare la tua cittadinanza e la tua età senza esporre i dati del passaporto. Le tue informazioni personali non lasciano mai il tuo dispositivo — viene condivisa solo la prova crittografica.",
-        "features": [
-          "Rispetto della privacy: i dati del passaporto rimangono sul tuo telefono",
-          "Dimostra età e cittadinanza senza rivelare dettagli personali",
-          "Una persona = un'identità (resistente ai Sybil)",
-          "Funziona con qualsiasi passaporto abilitato NFC"
-        ]
-      },
-      "participate": {
-        "title": "Partecipa alla Tua Comunità",
-        "description": "Una volta verificato, unisciti ai realm che ti interessano. Vota le proposte, traccia come vengono spesi i fondi pubblici e chiedi conto ai tuoi rappresentanti — il tutto con piena trasparenza."
-      },
-      "create": {
-        "title": "Crea il Tuo Realm",
-        "description": "Che si tratti di un'associazione di quartiere, una cooperativa o un progetto comunitario — chiunque può creare un realm e invitare i membri a partecipare al processo decisionale collettivo."
-      }
+    "marketplace": {
+      "title": "Il marketplace",
+      "description": "Questo sito è anche un marketplace. Le estensioni aggiungono funzioni a un realm, come il voto o un registro fondiario; i codici gli danno le regole.",
+      "link": "Sfoglia le estensioni"
     },
-    "forInstitutions": {
-      "title": "Per le Istituzioni",
-      "subtitle": "Modernizza la tua infrastruttura di governance con trasparenza ed efficienza",
-      "governments": {
-        "title": "Per i Governi",
-        "description": "Migra la tua amministrazione pubblica su Realms GOS e offri ai cittadini un nuovo livello di trasparenza e partecipazione. Dai servizi comunali ai registri nazionali, Realms può gestire la governance su qualsiasi scala.",
-        "benefits": [
-          "Eliminare la corruzione attraverso la piena trasparenza",
-          "Ridurre i costi amministrativi con l'automazione",
-          "Aumentare la fiducia e il coinvolgimento dei cittadini",
-          "Interoperare con altri governi tramite Mundus"
-        ]
+    "videos": {
+      "intro": {
+        "title": "Che cos'è un sistema operativo di governance?",
+        "description": "L'idea: il nostro mondo come un computer."
       },
-      "organizations": {
-        "title": "Per le Organizzazioni",
-        "description": "ONG, cooperative e associazioni possono sfruttare Realms per una gestione trasparente della tesoreria, votazioni democratiche e leadership responsabile."
-      },
-      "migration": {
-        "title": "Migrazione Senza Problemi",
-        "description": "Il nostro team lavora con te per progettare un percorso di migrazione adatto alle tue esigenze. Inizia con un programma pilota, integra i cittadini gradualmente e scala quando sei pronto."
-      },
-      "cta": "Contattaci",
-      "benefits_heading": "Vantaggi principali"
-    },
-    "getStarted": {
-      "title": "Inizia Ora",
-      "subtitle": "Sperimenta Realms in prima persona o connettiti con il nostro team",
       "demo": {
-        "title": "Prova la Demo",
-        "description": "Esplora un sistema di governance completamente funzionante. Crea proposte, vota, gestisci la tesoreria e scopri come funziona la governance trasparente nella pratica.",
-        "button": "Avvia Demo"
-      },
-      "contact": {
-        "title": "Parliamone",
-        "description": "Hai domande? Vuoi discutere come Realms potrebbe funzionare per la tua comunità? Ci piacerebbe sentirti.",
-        "button": "Contattaci"
-      },
-      "developers": {
-        "title": "Per Sviluppatori",
-        "description": "Pronto a costruire? Consulta la documentazione, gli strumenti CLI e inizia a creare le tue estensioni di governance.",
-        "button": "Leggi la Documentazione"
+        "title": "Demo di Realms GOS",
+        "description": "Una visita a una città simulata."
       }
     },
     "explainer": {

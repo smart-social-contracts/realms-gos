@@ -10,7 +10,7 @@ No CLI ``setup_step`` install / infrastructure: the installer does those.
 Realms GitHub release. No credits, no installer, not listed on any GaaS portal.
 
 Do not confuse with ``realms mundus deploy-new`` (GitHub artifact URLs into an
-existing descriptor) or ``realms realm create`` (local ``.realms/`` scaffold).
+existing descriptor).
 """
 
 from __future__ import annotations
@@ -32,7 +32,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import typer
 
 from .. import release_assets
-from ..realm_api import call_op
+from ...scripts.safe_tar import UnsafeArchive, extract_tar
+from ..realm_api import call_op, outcome
 from ..utils import console, get_project_root
 from ..runlog import get_run_log
 
@@ -113,8 +114,8 @@ WIZARD_CHROME_EXTENSIONS: Tuple[str, ...] = (
 # whichever symbol the environment gives it.
 DEFAULT_TOKEN_SYMBOLS = ("REALMS", "RLM")
 # The shared-ledger catalog ({symbol: {ledger, indexer, decimals}}) is the
-# realm's: setup_state().realm.shared_tokens_json, handed to it by the installer
-# from the environment's casals.json. The CLI carries no per-network table.
+# realm's: its token_catalog, with the shared_tokens_json the installer handed to
+# it from the environment's casals.json. The CLI carries no per-network table.
 SharedTokenCatalog = Dict[str, Dict[str, Any]]
 
 POLL_INTERVAL_S = 10
@@ -127,23 +128,26 @@ GAAS_STAGES: Tuple[Tuple[str, str], ...] = (
     ("confirm", "Confirm before deploy"),
     ("deploy", "Enqueue installer job"),
     ("poll", "Wait for the installer"),
-    ("setup", "Complete founder wizard (codex / token / branding / launch)"),
+    ("setup", "Complete founder wizard (codex / token / branding)"),
     ("co-admin", "Register co-admin principal"),
     ("config", "Apply runtime config"),
     ("data", "Import data overlay"),
+    ("launch", "Launch the realm"),
     ("members", "Join geister members"),
 )
+# What can be done in setup is done before the launch: from it, what the codex puts to a vote is only proposed.
 STANDALONE_STAGES: Tuple[Tuple[str, str], ...] = (
     ("validate", "Validate spec and identity"),
     ("confirm", "Confirm before deploy"),
     ("deploy", "Mint standalone canisters"),
-    ("setup", "Complete founder wizard (codex / token / branding / launch)"),
+    ("setup", "Complete founder wizard (codex / token / branding)"),
     ("co-admin", "Register co-admin principal"),
     ("config", "Apply runtime config"),
     ("data", "Import data overlay"),
+    ("launch", "Launch the realm"),
     ("members", "Join geister members"),
 )
-POST_DEPLOY_STAGES = frozenset({"setup", "co-admin", "config", "data", "members"})
+POST_DEPLOY_STAGES = frozenset({"setup", "co-admin", "config", "data", "launch", "members"})
 
 
 class StageError(Exception):
@@ -729,14 +733,14 @@ def validate_ic_principal(principal: str, label: str = "principal") -> None:
 
 
 def pem_deploy_requires_co_admin(identity: str, co_admin: str) -> Optional[str]:
-    """Error if a known dfx deploy key is used without --co-admin."""
+    """Error if a known plain deploy key is used without --co-admin."""
     if classify_identity(identity) != "pem_deploy":
         return None
     if (co_admin or "").strip():
         return None
     origin = "https://demo.gos.earth"
     return (
-        f"--identity '{identity}' is a dfx deploy key. Browser Internet Identity "
+        f"--identity '{identity}' is a plain deploy key. Browser Internet Identity "
         f"login would be a different user.\n"
         f"Pass --co-admin <your-II-principal> (copy it from the browser console "
         f"after logging into {origin} / the realm portal).\n"
@@ -784,7 +788,6 @@ def classify_identity(
     name: str,
     *,
     web_linked: Optional[bool] = None,
-    pem_file_exists: bool = False,
 ) -> str:
     """Classify ``--identity`` as ``web``, ``pem_deploy``, or ``unknown``.
 
@@ -792,7 +795,6 @@ def classify_identity(
     session as a plaintext PEM plus delegation JSON; that still looks like a
     PEM on disk and must be allowed (e.g. ``demo_identity1``).
     """
-    del pem_file_exists  # kept for call-site compat; not a refuse signal
     if (name or "").strip() in PEM_DEPLOY_IDENTITY_NAMES:
         return "pem_deploy"
     if web_linked is True:
@@ -803,7 +805,7 @@ def classify_identity(
 def identity_refuse_message(name: str, network: str) -> str:
     origin = derivation_origin_for_network(network)
     return (
-        f"--identity '{name}' looks like an unlinked dfx/PEM deploy key, not an "
+        f"--identity '{name}' looks like an unlinked PEM deploy key, not an "
         f"Internet Identity. The installer would record that principal as founder, "
         f"and browser II login would be a different user.\n"
         f"Either pass --co-admin <your-II-principal> so that principal is "
@@ -823,22 +825,6 @@ def geister_agent_name(index: int) -> str:
 
 def _icp_available() -> bool:
     return shutil.which("icp") is not None
-
-
-def _dfx_env() -> Dict[str, str]:
-    env = os.environ.copy()
-    env.pop("NO_COLOR", None)
-    env.pop("FORCE_COLOR", None)
-    env["TERM"] = env.get("TERM") if env.get("TERM") not in (None, "", "dumb") else "xterm"
-    env["DFX_WARNING"] = "-mainnet_plaintext_identity"
-    return env
-
-
-def _icp_replica_args() -> List[str]:
-    """Cloud/operator hosts have no project icp.yaml — pin the mainnet replica."""
-    if Path("icp.yaml").is_file() or Path("/workspace/icp.yaml").is_file():
-        return ["--network", "ic"]
-    return ["-n", "https://icp0.io", "--root-key", "mainnet"]
 
 
 def _run(cmd: List[str], *, timeout: int = 120, env: Optional[Dict[str, str]] = None) -> subprocess.CompletedProcess:
@@ -863,17 +849,10 @@ def _run(cmd: List[str], *, timeout: int = 120, env: Optional[Dict[str, str]] = 
 
 
 def resolve_identity_principal(identity: str) -> str:
-    """``icp identity principal --identity NAME`` (dfx fallback)."""
-    if _icp_available():
-        proc = _run(["icp", "identity", "principal", "--identity", identity], timeout=30)
-        if proc.returncode == 0 and proc.stdout.strip():
-            return proc.stdout.strip().splitlines()[-1].strip()
-    env = _dfx_env()
-    proc = _run(
-        ["dfx", "identity", "get-principal", "--identity", identity],
-        timeout=30,
-        env=env,
-    )
+    """``icp identity principal --identity NAME``."""
+    if not _icp_available():
+        raise StageError("validate", "icp not found. Install icp-cli: npm install -g @icp-sdk/icp-cli")
+    proc = _run(["icp", "identity", "principal", "--identity", identity], timeout=30)
     if proc.returncode == 0 and proc.stdout.strip():
         return proc.stdout.strip().splitlines()[-1].strip()
     err = (proc.stderr or proc.stdout or "identity not found").strip()
@@ -947,16 +926,11 @@ def assert_identity_is_ii_linked(
 ) -> str:
     """Refuse known PEM deploy keys unless --co-admin is set. Warn if unconfirmed."""
     web_linked = _icp_identity_web_linked(identity)
-    pem_path = Path.home() / ".config/dfx/identity" / identity / "identity.pem"
-    kind = classify_identity(
-        identity,
-        web_linked=web_linked,
-        pem_file_exists=pem_path.is_file() and web_linked is not True,
-    )
+    kind = classify_identity(identity, web_linked=web_linked)
     if kind == "pem_deploy":
         if (co_admin or "").strip():
             console.print(
-                f"[yellow]Warning:[/yellow] --identity '{identity}' is a dfx deploy "
+                f"[yellow]Warning:[/yellow] --identity '{identity}' is a plain deploy "
                 f"key (founder on-chain). Browser II login will use --co-admin "
                 f"{co_admin.strip()} as a second admin, not as the founder User."
             )
@@ -966,7 +940,7 @@ def assert_identity_is_ii_linked(
         origin = derivation_origin_for_network(network)
         console.print(
             f"[yellow]Warning:[/yellow] could not confirm --identity '{identity}' is "
-            f"II-linked. If this is a dfx PEM key, abort and pass --co-admin "
+            f"II-linked. If this is a plain PEM key, abort and pass --co-admin "
             f"<II-principal>, or run:\n"
             f"  icp identity link web {identity} --app {origin}"
         )
@@ -979,28 +953,10 @@ def _candid_text_arg(payload: str) -> str:
 
 
 def _parse_jsonish(stdout: str) -> Any:
+    """The JSON a one-text reply holds, as icp prints it (or the reply's text when it is not JSON)."""
     raw = (stdout or "").strip()
     if not raw:
         raise ValueError("empty canister response")
-    # icp --json wraps the candid text in a JSON envelope
-    try:
-        envelope = json.loads(raw)
-        if isinstance(envelope, dict) and "response_candid" in envelope:
-            candid = envelope["response_candid"]
-            if candid is not None:
-                return _parse_candid_text(candid)
-            # Fall back to response_bytes hex decode if needed
-            if "response_bytes" in envelope:
-                return envelope
-        # dfx --output json for a Candid ``text`` is a JSON string of JSON.
-        if isinstance(envelope, str):
-            try:
-                return json.loads(envelope)
-            except json.JSONDecodeError:
-                return envelope
-        return envelope
-    except json.JSONDecodeError:
-        pass
     return _parse_candid_text(raw)
 
 
@@ -1061,52 +1017,20 @@ def _canister_call(
     query: bool = False,
     timeout: int = 180,
 ) -> Any:
-    """Call a canister as ``identity``. Prefer dfx for JSON output; icp fallback."""
+    """Call a canister as ``identity`` with icp and return its reply, as JSON where it holds JSON."""
+    from .extension import _icp_call_cmd
+
     arg_file = None
     try:
-        use_file = len(arg.encode("utf-8")) >= 100 * 1024
-        # Prefer dfx for clean --output json; icp --json wraps candid in an envelope
-        if shutil.which("dfx") is not None:
-            cmd = [
-                "dfx",
-                "canister",
-                "call",
-                canister,
-                method,
-                "--network",
-                network,
-                "--identity",
-                identity,
-                "--output",
-                "json",
-            ]
-            if query:
-                cmd.append("--query")
-            if use_file:
-                fd, arg_file = tempfile.mkstemp(prefix="realms-new-", suffix=".did")
-                with os.fdopen(fd, "w") as fh:
-                    fh.write(arg)
-                cmd.extend(["--argument-file", arg_file])
-            else:
-                cmd.append(arg)
-            proc = _run(cmd, timeout=timeout, env=_dfx_env())
-        elif _icp_available():
-            cmd = ["icp", "canister", "call", canister, method]
-            cmd.extend(_icp_replica_args())
-            cmd.extend(["--identity", identity])
-            cmd.append("--json")
-            if query:
-                cmd.append("--query")
-            if use_file:
-                fd, arg_file = tempfile.mkstemp(prefix="realms-new-", suffix=".did")
-                with os.fdopen(fd, "w") as fh:
-                    fh.write(arg)
-                cmd.extend(["--args-file", arg_file])
-            else:
-                cmd.append(arg)
-            proc = _run(cmd, timeout=timeout)
+        cmd = _icp_call_cmd(canister, method, network, identity, is_query=query)
+        if len(arg.encode("utf-8")) >= 100 * 1024:
+            fd, arg_file = tempfile.mkstemp(prefix="realms-new-", suffix=".did")
+            with os.fdopen(fd, "w") as fh:
+                fh.write(arg)
+            cmd.extend(["--args-file", arg_file])
         else:
-            raise RuntimeError("Neither dfx nor icp found")
+            cmd.append(arg)
+        proc = _run(cmd, timeout=timeout)
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "canister call failed").strip()
             raise RuntimeError(err)
@@ -1305,7 +1229,8 @@ def _realm_op(
     timeout: int = 300,
     stage: str = "setup",
 ) -> Dict[str, Any]:
-    """Run realm operation ``name``; a failed call or a refusal fails ``stage``."""
+    """Run realm operation ``name``; a failed call or a refusal fails ``stage``. A call the realm files as a proposal
+    says so (``proposed``), and the reply's ``ran`` is whether it has run."""
     try:
         reply = call_op(
             backend_id, name, args, network=network, identity=identity, read=read, timeout=timeout
@@ -1314,7 +1239,21 @@ def _realm_op(
         _fail(stage, f"{name}: the call to {backend_id} failed")
     if not reply.get("ok"):
         _fail(stage, reply.get("error") or f"{name} failed")
-    return reply
+    return {**reply, "ran": proposed(reply, name, backend_id, network, identity)}
+
+
+def proposed(reply: Dict[str, Any], name: str, backend_id: str, network: str, identity: str) -> bool:
+    """Whether the call that gave ``reply`` ran; one the realm filed as a proposal is said to be proposed. On a realm
+    on this machine the identity is its founder, a member, whose yes it casts and whose outcome it reports."""
+    ran, said = outcome(
+        reply,
+        lambda op, args=None, read=False: call_op(backend_id, op, args, network=network, identity=identity,
+                                                  read=read, timeout=300),
+        vote=network == "local",
+    )
+    if reply.get("requires_vote"):
+        console.print(f"  [yellow]{name}: {said}[/yellow]")
+    return ran
 
 
 def get_setup_state(
@@ -1427,23 +1366,83 @@ def apply_bootstrap_canister_config(
             identity,
             timeout=180,
         )
-    if gaas is not None and gaas.can_test_mode:
-        _disable_marketplace_approval_gate(backend_id, network, identity)
+    # Marketplace approval stays on. Each install names the digest the realm's release lists for the package, which
+    # the realm's setup authority approves. Where the release lists none, the digest of what the registry holds now
+    # (_registry_checksum) vouches for nothing: the create stops unless the network is local or --install-unlisted
+    # says so (_unlisted_allowed).
 
 
-def _disable_marketplace_approval_gate(
-    backend_id: str, network: str, identity: str
-) -> None:
-    """GOS file_registry has no ``get_namespace_approval_icc``; setup cannot install."""
-    console.print("  require_marketplace_approval=false (registry has no approval API)")
-    _realm_op(
-        backend_id,
-        "setup_step",
-        {"step": "trust_policy", "require_marketplace_approval": False},
-        network,
-        identity,
-        timeout=180,
-    )
+def _require_checksum_checks(backend_id: str, network: str, identity: str) -> None:
+    """Stop, in one line, before installing on a realm whose release ignores ``checksum`` (package_digest.UNCHECKED):
+    its installs would be refused with approval on, or run unchecked where approval is off."""
+    from ..package_digest import UNCHECKED, checks_checksums
+
+    status = call_op(backend_id, "status", {}, network=network, identity=identity, read=True, timeout=60)
+    if not checks_checksums(status):
+        _fail("setup", f"{UNCHECKED} (realm {status.get('version') or 'of an unknown release'})")
+
+
+def _release_list(backend_id: str, network: str, identity: str) -> Optional[Dict[str, Any]]:
+    """The list of the packages of the realm's release (package_digest.registry_lock), read from the file registry at
+    release/<the version its status says, without the v>/packages.lock.json, or None where the registry holds none."""
+    from ..package_digest import registry_caller, registry_lock
+
+    registry_id = _live_file_registry_id(network)
+    status = call_op(backend_id, "status", {}, network=network, identity=identity, read=True, timeout=60)
+    if not registry_id or not status.get("version"):
+        return None
+    try:
+        return registry_lock(registry_caller(registry_id, network, identity), status["version"])
+    except ValueError as e:
+        _fail("setup", f"the list of release {status['version']}: {e}")
+
+
+UNLISTED = (
+    "the realm's release lists no packages (release/<version>/packages.lock.json in the file registry), so a digest "
+    "would be taken from what the registry holds now, whoever published it and whether or not anyone reviewed it. "
+    "Create the realm from a release that lists its packages, or pass --install-unlisted to install them as the "
+    "registry holds them"
+)
+
+
+def _unlisted_allowed(listed: Optional[Dict[str, Any]], network: str, install_unlisted: bool) -> None:
+    """Stop, before anything is installed, where the release lists no packages: the digests would be taken from the
+    registry's own bytes. A local network, or the operator's explicit --install-unlisted, goes on."""
+    from ..package_digest import is_local_network
+
+    if listed is None and not (install_unlisted or is_local_network(network)):
+        _fail("setup", UNLISTED)
+
+
+def _listed(listed: Optional[Dict[str, Any]], package: str, version: str):
+    """(version, expected digest) of ``package`` from the release's list, or (``version``, None) without one."""
+    if listed is None:
+        return version, None
+    entry = listed.get(package)
+    if entry is None:
+        _fail("setup", f"{package} is not in the list of the realm's release: it installs only what the release offers")
+    return entry["version"], entry["digest"]
+
+
+def _registry_checksum(package: str, version: str, network: str, identity: str, expected: Optional[str] = None) -> str:
+    """The digest of ``package`` at ``version`` as the file registry holds it now, read and hashed as the realm's install
+    will (package_digest.registry_package_digest): the ``checksum`` the install names, so that the realm installs
+    exactly these bytes with approval on, and nothing published later gets in by itself. With the digest the release's
+    list gives (``expected``), a difference stops the install; without one it is not compared with a release
+    (``FROM_REGISTRY``)."""
+    from ..package_digest import FROM_REGISTRY, registry_caller, registry_package_digest
+
+    registry_id = _live_file_registry_id(network)
+    if not registry_id:
+        _fail("setup", f"cannot read {package} {version}: no file_registry id")
+    try:
+        digest = registry_package_digest(registry_caller(registry_id, network, identity), f"ext/{package}/{version}",
+                                         expected=expected)
+    except ValueError as e:
+        _fail("setup", f"{package} {version}: {e}")
+    said = "the digest the release's list gives" if expected else FROM_REGISTRY
+    console.print(f"  {package} {version}: {digest} ({said})")
+    return digest
 
 
 def register_co_admin_principal(
@@ -1474,24 +1473,48 @@ def register_admin_principal(
         ("role_assign", {"user": principal, "profile": "admin"}, "already has admin"),
     ):
         reply = call_op(backend_id, name, args, network=network, identity=identity, timeout=180)
-        if not reply.get("ok") and done not in str(reply.get("error")):
-            _fail("co-admin", reply.get("error") or f"{name} failed")
-        if reply.get("requires_vote"):
-            console.print(f"  {name} needs a vote: filed as proposal {reply['proposal']}")
+        if not reply.get("ok"):
+            if done not in str(reply.get("error")):
+                _fail("co-admin", reply.get("error") or f"{name} failed")
+            continue
+        if not proposed(reply, name, backend_id, network, identity):
+            console.print(f"  {principal} is not an admin yet: it takes the realm's vote")
+            return
     console.print(f"  co-admin {principal} (admin profile)")
+
+
+# Identity 1 ("Creator") of the public II-bypass test roster (tests/fixtures/test-identities): its key is public, so it
+# is made an admin only on a local replica or the test environment, and only of a realm that runs in test mode. Shipped
+# with the CLI rather than read from the checkout it runs in; a test keeps it equal to the roster.
+TEST_IDENTITY_1 = "2eqns-rmzes-7npxw-dxpw2-qdy2s-mw6ix-svdo2-oya7o-a6ldc-sqgwh-bqe"
+TEST_ADMIN_ENVIRONMENTS = ("test",)
 
 
 def test_identity_creator_principal() -> str:
     """Index-0 ("Identity 1 (Creator)") principal of the II-bypass roster."""
-    path = get_project_root() / "config" / "deterministic-test-identity-principals.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    return TEST_IDENTITY_1
+
+
+def planned_test_mode_admin(gaas: Optional["GaasConfig"], network: str) -> str:
+    """The public test identity a realm of ``gaas`` on ``network`` is to make an admin, or "": only where the GaaS
+    environment runs II bypass or test mode and is a local replica or the test environment."""
+    from ..package_digest import is_local_network
+
+    if gaas is None:
         return ""
-    for entry in data.get("identities") or []:
-        if entry.get("index") == 0:
-            return str(entry.get("principal") or "").strip()
-    return ""
+    bypass = bool(gaas.test_flags.get("ii_bypass")) or bool(gaas.test_flags.get("test_mode"))
+    if not (gaas.can_test_mode and bypass):
+        return ""
+    if not (is_local_network(network) or gaas.env_name in TEST_ADMIN_ENVIRONMENTS):
+        return ""
+    return TEST_IDENTITY_1
+
+
+def realm_runs_in_test_mode(info: Dict[str, Any]) -> bool:
+    """What the realm's ``realm_info`` says: test mode on, or the II-bypass flag (as the realm stores it, or plain)."""
+    realm = (info or {}).get("realm") or {}
+    flags = realm.get("test_flags") or {}
+    return bool(realm.get("test_mode") or flags.get("test_mode_ii_bypass") or flags.get("ii_bypass"))
 
 
 def register_test_mode_admin(
@@ -1505,23 +1528,21 @@ def register_test_mode_admin(
     A browser on such an environment is auto-logged-in as the deterministic
     Identity 1, while a CLI deploy's founder is the deploy key — a principal no
     browser can ever present. Without this, a realm created by `realms new` has
-    no admin anyone can reach through the UI.
+    no admin anyone can reach through the UI. Its key is public: only on a local
+    replica or the test environment, and only once the realm itself reports test mode.
     """
-    if gaas is None:
-        return
-    bypass = bool(gaas.test_flags.get("ii_bypass")) or bool(
-        gaas.test_flags.get("test_mode")
-    )
-    if not (gaas.can_test_mode and bypass):
-        return
-    principal = test_identity_creator_principal()
+    principal = planned_test_mode_admin(gaas, network)
     if not principal:
-        console.print(
-            "[yellow]⚠️  II-bypass env but no Identity 1 principal in "
-            "config/deterministic-test-identity-principals.json[/yellow]"
-        )
         return
-    console.print("  test-mode env: granting Identity 1 admin (browser login)")
+    try:
+        info = call_op(backend_id, "realm_info", network=network, identity=identity, read=True, timeout=60)
+    except Exception as exc:
+        console.print(f"[yellow]  could not read the realm's test mode ({exc}): Identity 1 is not made an admin[/yellow]")
+        return
+    if not realm_runs_in_test_mode(info):
+        console.print("  the realm does not run in test mode: Identity 1 is not made an admin")
+        return
+    console.print(f"  test mode: granting Identity 1 ({principal}, a public test key) admin (browser login)")
     register_admin_principal(principal, backend_id, network, identity)
 
 
@@ -1612,6 +1633,7 @@ def preinstall_codex_dependencies(
     package: str,
     network: str,
     identity: str,
+    install_unlisted: bool = False,
 ) -> None:
     """Install extension deps one-by-one before codex_install."""
     deps = _local_manifest_dependencies(package)
@@ -1628,13 +1650,17 @@ def preinstall_codex_dependencies(
     if not pending:
         return
     console.print(f"  preinstall {len(pending)} remaining packages for {package}")
+    _require_checksum_checks(backend_id, network, identity)
+    listed = _release_list(backend_id, network, identity)
+    _unlisted_allowed(listed, network, install_unlisted)
     for ext_id in pending:
-        version = _latest_version(ext_id, network, identity)
+        version, expected = _listed(listed, ext_id, None if listed else _latest_version(ext_id, network, identity))
         console.print(f"  extension_install {ext_id} {version}")
+        checksum = _registry_checksum(ext_id, version, network, identity, **({"expected": expected} if expected else {}))
         _realm_op(
             backend_id,
             "extension_install",
-            {"extension": ext_id, "version": version},
+            {"extension": ext_id, "version": version, "checksum": checksum},
             network,
             identity,
         )
@@ -1652,12 +1678,12 @@ def catalog_token_symbol(symbol: str, catalog: SharedTokenCatalog) -> Optional[s
 
 
 def default_catalog_symbol(catalog: SharedTokenCatalog) -> Optional[str]:
-    """The mundus token if the catalog has it, else its first entry, else None."""
+    """The mundus token if the catalog has it, else its first entry marked as not real money, else None."""
     for preferred in DEFAULT_TOKEN_SYMBOLS:
         known = catalog_token_symbol(preferred, catalog)
         if known:
             return known
-    return next(iter(catalog), None) if catalog else None
+    return next((symbol for symbol, token in (catalog or {}).items() if token.get("monetary") is False), None)
 
 
 def catalog_token_draft(symbol: str, catalog: SharedTokenCatalog) -> Optional[Dict[str, Any]]:
@@ -1706,10 +1732,16 @@ def _fetch_setup_state(backend_id: str, network: str, identity: str) -> Dict[str
 
 
 def fetch_shared_token_catalog(backend_id: str, network: str, identity: str) -> SharedTokenCatalog:
-    """The realm's shared-ledger catalog (setup_state().realm.shared_tokens_json)."""
+    """The tokens the realm offers: its ``token_catalog`` with what its host says of each (``shared_tokens_json``),
+    which releases up to 0.8.3 leave out of it."""
     realm = _fetch_setup_state(backend_id, network, identity).get("realm") or {}
-    catalog = realm.get("shared_tokens_json")
-    return catalog if isinstance(catalog, dict) else {}
+    listed = call_op(backend_id, "token_catalog", network=network, identity=identity, read=True).get("tokens") or []
+    catalog = {token["symbol"]: token for token in listed}
+    shared = realm.get("shared_tokens_json")
+    for symbol, token in shared.items() if isinstance(shared, dict) else ():
+        if isinstance(token, dict):
+            catalog[symbol] = {**catalog.get(symbol, {}), **token}
+    return {symbol: token for symbol, token in catalog.items() if token.get("ledger") and token.get("available", True)}
 
 
 def _setup_state_has_token(backend_id: str, network: str, identity: str) -> bool:
@@ -1723,15 +1755,27 @@ def call_codex_install(
     version: Optional[str],
     network: str,
     identity: str,
+    install_unlisted: bool = False,
 ) -> Dict[str, Any]:
     """Install and activate the codex (``latest`` resolved in the file registry); already active is fine."""
-    version = version if version and version != "latest" else _latest_version(package, network, identity)
+    _require_checksum_checks(backend_id, network, identity)
+    listed = _release_list(backend_id, network, identity)
+    _unlisted_allowed(listed, network, install_unlisted)
+    if listed is not None:
+        listed_version, expected = _listed(listed, package, version)
+        if version and version != "latest" and version != listed_version:
+            _fail("setup", f"{package} {version} is not the {listed_version} the realm's release lists")
+        version = listed_version
+    else:
+        expected = None
+        version = version if version and version != "latest" else _latest_version(package, network, identity)
     console.print(f"  codex_install {package} {version}")
+    checksum = _registry_checksum(package, version, network, identity, **({"expected": expected} if expected else {}))
     try:
         reply = call_op(
             backend_id,
             "codex_install",
-            {"codex": package, "version": version},
+            {"codex": package, "version": version, "checksum": checksum},
             network=network,
             identity=identity,
             timeout=600,
@@ -1767,8 +1811,8 @@ def run_setup_stage(
         if not token_draft:
             _fail(
                 "setup",
-                "setup_launch needs a treasury token and this realm's shared-ledger "
-                "catalog is empty. Pass --token-symbol / --token-canister.",
+                "setup_launch needs a treasury token and this realm offers none but real money, "
+                "if any. Pass --token-symbol / --token-canister.",
             )
         console.print(
             f"  no token in spec: defaulting to {default_symbol} "
@@ -1785,8 +1829,9 @@ def run_setup_stage(
 
     package = str(merged["codex"]["package"])
     version = merged["codex"].get("version")
-    preinstall_codex_dependencies(backend_id, package, network, identity)
-    call_codex_install(backend_id, package, version, network, identity)
+    unlisted = bool(merged.get("install_unlisted"))
+    preinstall_codex_dependencies(backend_id, package, network, identity, unlisted)
+    call_codex_install(backend_id, package, version, network, identity, unlisted)
 
     if token_draft and token_draft.get("token_canister_id"):
         console.print(f"  setup_step tokens {token_draft['token_canister_id']}")
@@ -1824,8 +1869,12 @@ def run_setup_stage(
             identity,
         )
 
+
+def launch_realm(backend_id: str, network: str, identity: str) -> None:
+    """``setup_launch``, once co-admin, config and data are in: from the launch what the codex puts to a vote is only
+    proposed. Where it puts nothing to a vote, the founder goes on deciding."""
     console.print("  setup_launch")
-    _realm_op(backend_id, "setup_launch", None, network, identity)
+    _realm_op(backend_id, "setup_launch", None, network, identity, stage="launch")
 
 
 def setup_already_complete(backend_id: str, network: str, identity: str) -> bool:
@@ -1939,11 +1988,24 @@ def _existing_geister_indexes() -> List[int]:
         proc = _run(["icp", "identity", "list"], timeout=30)
         for match in re.finditer(rf"{GEISTER_AGENT_PREFIX}_(\d+)", proc.stdout or ""):
             indexes.append(int(match.group(1)))
-    env = _dfx_env()
-    proc = _run(["dfx", "identity", "list"], timeout=30, env=env)
-    for match in re.finditer(rf"{GEISTER_AGENT_PREFIX}_(\d+)", proc.stdout or ""):
-        indexes.append(int(match.group(1)))
     return indexes
+
+
+def members_invite(backend_id: str, network: str, identity: str, uses: int) -> str:
+    """The code of an invite for ``uses`` members, made by the deploy identity, who may invite there (the founder before
+    the launch, or a controller): a realm whose registration is closed takes members by invitation only."""
+    console.print(f"  invite_create for {uses} members")
+    reply = _realm_op(backend_id, "invite_create", {"max_uses": uses, "expires_in": 3600}, network, identity,
+                      stage="members")
+    return reply["invite"]["code"]
+
+
+def ensure_members_invite(merged: Dict[str, Any], backend_id: str, network: str, identity: str) -> None:
+    """The invite the ``members`` stage needs, where there is none yet. Asked before the launch too: from it, a codex may
+    not let the founder invite."""
+    count = int(merged.get("members") or 0)
+    if count > 0 and not merged.get("invite_codes") and not merged.get("open_registration"):
+        merged["invite_codes"] = [members_invite(backend_id, network, identity, count)]
 
 
 def join_geister_members(
@@ -1979,6 +2041,7 @@ def join_geister_members(
             f"(`geister mode local`). {GEISTER_INSTALL_HINT}",
         )
 
+    ensure_members_invite(merged, backend_id, network, identity)
     invite_codes = merged.get("invite_codes") or []
     created: List[Dict[str, str]] = []
     for i in range(count):
@@ -2102,12 +2165,8 @@ def normalize_deploy_mode(value: Optional[str]) -> str:
     return mode
 
 
-def standalone_artifact_urls(
-    version: str,
-    *,
-    repo: str = REALMS_RELEASE_REPO,
-) -> Tuple[str, str]:
-    """GitHub URLs for the release's realm backend wasm and frontend bundle."""
+def standalone_release_tag(version: str, *, repo: str = REALMS_RELEASE_REPO) -> str:
+    """The release tag ``--version`` names: ``latest`` (or ``main``) resolved now, a tag as it is."""
     ref = (version or "latest").strip()
     if ref in ("build",):
         raise StageError(
@@ -2117,11 +2176,19 @@ def standalone_artifact_urls(
         )
     if ref in ("main", "latest", ""):
         try:
-            tag = release_assets.latest_tag(repo=repo)
+            return release_assets.latest_tag(repo=repo)
         except Exception as exc:
             raise StageError("deploy", f"Could not resolve the latest {repo} release: {exc}") from exc
-    else:
-        tag = release_assets.normalize_tag(ref)
+    return release_assets.normalize_tag(ref)
+
+
+def standalone_artifact_urls(
+    version: str,
+    *,
+    repo: str = REALMS_RELEASE_REPO,
+) -> Tuple[str, str]:
+    """GitHub URLs for the release's realm backend wasm and frontend bundle."""
+    tag = standalone_release_tag(version, repo=repo)
     return (
         release_assets.asset_url("realm_backend.wasm.gz", tag, repo=repo),
         release_assets.asset_url("realm_frontend.tar.gz", tag, repo=repo),
@@ -2141,10 +2208,39 @@ def _download_release_file(url: str, dest: Path) -> Path:
     return dest
 
 
+def _release_checksums(tag: str, work: Path, *, repo: str = REALMS_RELEASE_REPO) -> Dict[str, str]:
+    """{asset name: sha256} from the release's ``checksums-<tag>.txt``; a list that cannot be read stops the deploy."""
+    url = release_assets.asset_url("checksums.txt", tag, repo=repo)
+    console.print(f"  download {url}")
+    try:
+        with urllib.request.urlopen(url, timeout=60) as resp:
+            text = resp.read(1 << 20).decode("utf-8")
+    except Exception as exc:
+        raise StageError("deploy", f"Could not read the release's checksums {url}: {exc}; nothing was installed") from exc
+    sums = release_assets.parse_checksums(text)
+    if not sums:
+        raise StageError("deploy", f"{url} lists no files; nothing was installed")
+    (work / f"checksums-{tag}.txt").write_text(text, encoding="utf-8")
+    return sums
+
+
+def _check_release_file(path: Path, asset: str, sums: Dict[str, str], tag: str) -> None:
+    """``path`` is the file the release lists as ``asset``, or the deploy stops before anything is installed."""
+    expected = sums.get(asset)
+    if not expected:
+        raise StageError("deploy", f"{asset} is not listed in checksums-{tag}.txt; nothing was installed")
+    actual = release_assets.sha256_of(path)
+    if actual != expected:
+        path.unlink(missing_ok=True)
+        raise StageError("deploy", f"{asset} has sha256 {actual}, checksums-{tag}.txt lists {expected}; "
+                                   "nothing was installed")
+
+
 def _extract_frontend_archive(archive: Path, dest: Path) -> Path:
-    dest.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(dest)
+    try:
+        extract_tar(archive, dest)  # nothing in the archive lands outside dest
+    except (UnsafeArchive, tarfile.TarError) as exc:
+        raise StageError("deploy", f"Refusing {archive.name}: {exc}") from exc
     # Release tarballs are Casals asset bundles (Casals/docs/BUNDLES.md): the
     # metadata file inside is for the bundle hash, not for the asset canister.
     (dest / ".casals-bundle.json").unlink(missing_ok=True)
@@ -2190,7 +2286,6 @@ def _run_in_dir(
         capture_output=True,
         text=True,
         timeout=timeout,
-        env=_dfx_env(),
         cwd=str(cwd),
     )
     if log is not None:
@@ -2255,69 +2350,71 @@ def deploy_standalone_realm(
     identity: str,
     slug: str,
 ) -> Tuple[str, str]:
-    """Mint realm_backend + realm_frontend from a GitHub release. Returns IDs."""
-    project_root = get_project_root()
-    backend_url, frontend_url = standalone_artifact_urls(version)
+    """Mint realm_backend + realm_frontend from a GitHub release. Returns IDs. Both files must be the ones the
+    release's checksums list, or nothing is installed."""
+    tag = standalone_release_tag(version)
+    backend_url, frontend_url = standalone_artifact_urls(tag)
     work = Path(tempfile.mkdtemp(prefix=f"realms-standalone-{slug}-"))
-    console.print(f"  standalone work {work}")
+    console.print(f"  standalone work {work} (release {tag})")
+    sums = _release_checksums(tag, work)
     wasm = _download_release_file(backend_url, work / "realm_backend.wasm.gz")
+    _check_release_file(wasm, release_assets.asset_name("realm_backend.wasm.gz", tag), sums, tag)
     archive = _download_release_file(frontend_url, work / "realm_frontend.tar.gz")
+    _check_release_file(archive, release_assets.asset_name("realm_frontend.tar.gz", tag), sums, tag)
     dist = _extract_frontend_archive(archive, work / "frontend")
 
-    dfx_src = project_root / "dfx.json"
-    networks = {}
-    if dfx_src.is_file():
-        networks = json.loads(dfx_src.read_text(encoding="utf-8")).get("networks") or {}
-    candid = project_root / "src" / "realm_backend" / "realm_backend.did"
-    dfx_json = {
-        "version": 1,
-        "canisters": {
-            "realm_backend": {
-                "type": "custom",
-                "candid": str(candid) if candid.is_file() else "",
-                "wasm": str(wasm),
-                "gzip": True,
-            },
-            "realm_frontend": {
-                "type": "assets",
-                "source": [str(dist)],
-            },
-        },
-        "networks": networks,
-    }
-    (work / "dfx.json").write_text(json.dumps(dfx_json, indent=2) + "\n", encoding="utf-8")
+    return _install_standalone(work, wasm, dist, network=network, identity=identity)
 
+
+def _install_standalone(work: Path, wasm: Path, dist: Path, *, network: str, identity: str) -> Tuple[str, str]:
+    """Create and install realm_backend + realm_frontend with icp, from ``work``. Returns IDs."""
+    from .extension import _ICP_IDENTITY_ALIASES, _ICP_NETWORK_ALIASES, _hsm_pin_file
+
+    # The two canisters as an icp project in the work folder: the release's wasm, and the
+    # release's built site on an asset canister (paths relative to it: the asset sync
+    # refuses absolute ones). Every network but `local` is an environment.
+    environment = network or "local"
+    environments = ""
+    if environment != "local":
+        environments = (
+            f"environments:\n  - name: {environment}\n"
+            f"    network: {_ICP_NETWORK_ALIASES.get(environment, environment)}\n"
+        )
+    (work / "icp.yaml").write_text(
+        "canisters:\n"
+        "  - name: realm_backend\n"
+        "    recipe:\n"
+        '      type: "@dfinity/prebuilt@v2.0.0"\n'
+        "      configuration:\n"
+        f"        path: {json.dumps(os.path.relpath(wasm, work))}\n"
+        "  - name: realm_frontend\n"
+        "    recipe:\n"
+        '      type: "@dfinity/asset-canister@v2.2.0"\n'
+        "      configuration:\n"
+        f"        dir: {json.dumps(os.path.relpath(dist, work))}\n" + environments,
+        encoding="utf-8",
+    )
+    as_identity = ["-e", environment, "--identity", _ICP_IDENTITY_ALIASES.get(identity, identity)]
+    pin_file = _hsm_pin_file()
+    if pin_file:
+        as_identity += ["--identity-password-file", pin_file]
+
+    ids = {}
     for name in ("realm_backend", "realm_frontend"):
-        cmd = [
-            "dfx",
-            "canister",
-            "create",
-            name,
-            "--network",
-            network,
-            "--identity",
-            identity,
-            "--no-wallet",
-            "--with-cycles",
-            str(STANDALONE_CREATE_CYCLES),
-        ]
         console.print(f"  create {name}")
+        cmd = ["icp", "canister", "create", name, *as_identity, "--cycles", str(STANDALONE_CREATE_CYCLES)]
         proc = _run_in_dir(cmd, cwd=work, timeout=180)
         if proc.returncode != 0:
             raise StageError(
                 "deploy",
-                f"dfx canister create {name} failed: "
+                f"icp canister create {name} failed: "
                 f"{(proc.stderr or proc.stdout or '').strip()[:400]}",
             )
-
-    ids_path = work / "canister_ids.json"
-    if not ids_path.is_file():
-        raise StageError("deploy", f"missing {ids_path} after canister create")
-    ids = json.loads(ids_path.read_text(encoding="utf-8"))
-    backend_id = str((ids.get("realm_backend") or {}).get(network) or "").strip()
-    frontend_id = str((ids.get("realm_frontend") or {}).get(network) or "").strip()
+        proc = _run_in_dir(["icp", "canister", "status", name, "-e", environment, "--id-only"], cwd=work, timeout=60)
+        ids[name] = (proc.stdout or "").strip()
+    backend_id, frontend_id = ids["realm_backend"], ids["realm_frontend"]
     if not backend_id or not frontend_id:
-        raise StageError("deploy", f"could not read canister IDs from {ids_path}")
+        raise StageError("deploy", f"could not read the canister IDs in {work}")
 
     file_registry_id = _file_registry_id_or_empty(network)
     _write_standalone_canister_ids_js(
@@ -2328,21 +2425,8 @@ def deploy_standalone_realm(
         file_registry_id=file_registry_id,
     )
 
-    install_backend = [
-        "dfx",
-        "canister",
-        "install",
-        "realm_backend",
-        "--wasm",
-        str(wasm),
-        "--mode",
-        "install",
-        "--network",
-        network,
-        "--identity",
-        identity,
-        "--yes",
-    ]
+    install_backend = ["icp", "canister", "install", "realm_backend", "--wasm", str(wasm),
+                       "--mode", "install", *as_identity, "--yes"]
     console.print(f"  install realm_backend {backend_id}")
     proc = _run_in_dir(install_backend, cwd=work, timeout=300)
     if proc.returncode != 0:
@@ -2351,18 +2435,7 @@ def deploy_standalone_realm(
             f"backend install failed: {(proc.stderr or proc.stdout or '').strip()[:400]}",
         )
 
-    deploy_frontend = [
-        "dfx",
-        "deploy",
-        "realm_frontend",
-        "--network",
-        network,
-        "--identity",
-        identity,
-        "--yes",
-        "--mode",
-        "install",
-    ]
+    deploy_frontend = ["icp", "deploy", "realm_frontend", *as_identity, "--yes"]
     console.print(f"  deploy realm_frontend {frontend_id}")
     proc = _run_in_dir(deploy_frontend, cwd=work, timeout=600)
     if proc.returncode != 0:
@@ -2433,6 +2506,7 @@ def new_command(
     gaas_config: Optional[str] = None,
     deploy_mode: Optional[str] = None,
     from_stage: Optional[str] = None,
+    install_unlisted: bool = False,
 ) -> None:
     """Run the live wizard-path create pipeline. Never hits IC from unit tests."""
     stage = "validate"
@@ -2463,6 +2537,7 @@ def new_command(
         )
         network = (network or "").strip().lower()
         identity = (identity or "").strip()
+        merged["install_unlisted"] = bool(install_unlisted)
         mode = normalize_deploy_mode(deploy_mode)
         gaas: Optional[GaasConfig] = None
         if mode == "standalone":
@@ -2513,13 +2588,16 @@ def new_command(
             )
 
         if mode == "standalone":
+            # The release is fixed before asking: "latest" is resolved once, shown, and is what gets installed.
+            release_tag = standalone_release_tag(merged["version"]) if "deploy" in run_ids else ""
             if "confirm" in run_ids and not yes:
                 console.print(
                     f"Create standalone realm?\n"
                     f"  name:     {merged['name']}\n"
                     f"  slug:     {merged['slug']}\n"
                     f"  network:  {network}\n"
-                    f"  version:  {merged['version']}\n"
+                    f"  version:  {merged['version']}"
+                    f"{f' (release {release_tag})' if release_tag else ''}\n"
                     f"  codex:    {merged['codex']['package']}\n"
                     f"  founder:  {founder}"
                 )
@@ -2532,7 +2610,7 @@ def new_command(
             if "deploy" in run_ids:
                 stage = "deploy"
                 backend_id, frontend_id = deploy_standalone_realm(
-                    version=merged["version"],
+                    version=release_tag,
                     network=network,
                     identity=identity,
                     slug=merged["slug"],
@@ -2576,6 +2654,14 @@ def new_command(
             if "data" in run_ids:
                 stage = "data"
                 import_data_overlay(merged, backend_id, network, identity)
+            if "launch" in run_ids:
+                stage = "launch"
+                if setup_already_complete(backend_id, network, identity):
+                    console.print("  realm already launched — skipping")
+                else:
+                    if "members" in run_ids:
+                        ensure_members_invite(merged, backend_id, network, identity)
+                    launch_realm(backend_id, network, identity)
             member_rows: List[Dict[str, str]] = []
             if "members" in run_ids:
                 stage = "members"
@@ -2642,6 +2728,8 @@ def new_command(
                 f"  members:  {merged['members']}\n"
                 f"  founder:  {founder}\n"
                 f"  co-admin: {merged.get('co_admin') or '(none)'}"
+                + (f"\n  test admin: {test_admin} (Identity 1, a public test key; if the realm runs in test mode)"
+                   if (test_admin := planned_test_mode_admin(gaas, network)) else "")
             )
             if not typer.confirm("Proceed?"):
                 console.print("[yellow]Aborted.[/yellow]")
@@ -2732,6 +2820,15 @@ def new_command(
         if "data" in run_ids:
             stage = "data"
             import_data_overlay(merged, backend_id, network, identity)
+
+        if "launch" in run_ids:
+            stage = "launch"
+            if setup_already_complete(backend_id, network, identity):
+                console.print("  realm already launched — skipping")
+            else:
+                if "members" in run_ids:
+                    ensure_members_invite(merged, backend_id, network, identity)
+                launch_realm(backend_id, network, identity)
 
         member_rows = []
         if "members" in run_ids:

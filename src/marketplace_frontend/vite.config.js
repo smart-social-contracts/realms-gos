@@ -23,14 +23,22 @@ function getBuildTimeValues() {
 
 const buildValues = getBuildTimeValues();
 
-export default defineConfig({
+/** True when the bundle may sign in with the test key (?testmode=1&ii_bypass=1): a test build, or the dev server. */
+function marketplaceTestBuild(command) {
+  if (process.env.MARKETPLACE_BUILD_VARIANT === 'test') return true;
+  return command === 'serve';
+}
+
+export default defineConfig(({ command }) => ({
   build: { emptyOutDir: true },
   define: {
     __BUILD_VERSION__: JSON.stringify(buildValues.version),
     __BUILD_COMMIT__: JSON.stringify(buildValues.commitHash),
     __BUILD_TIME__: JSON.stringify(buildValues.buildTime),
+    __MARKETPLACE_TEST_BUILD__: JSON.stringify(marketplaceTestBuild(command)),
   },
   optimizeDeps: {
+    include: ['@icp-sdk/core/candid'],
     esbuildOptions: { define: { global: 'globalThis' } },
   },
   server: {
@@ -55,13 +63,7 @@ export default defineConfig({
         find: 'declarations',
         replacement: fileURLToPath(new URL('../declarations', import.meta.url)),
       },
-      // dfx 0.31 emits `@icp-sdk/core/...` imports in generated declarations.
-      // Map those to the equivalent `@dfinity/...` packages so the build
-      // resolves without an extra dep.
-      { find: '@icp-sdk/core/agent', replacement: '@dfinity/agent' },
-      { find: '@icp-sdk/core/principal', replacement: '@dfinity/principal' },
-      { find: '@icp-sdk/core/candid', replacement: '@dfinity/candid' },
     ],
-    dedupe: ['@dfinity/agent'],
+    dedupe: ['@icp-sdk/core'],
   },
-});
+}));

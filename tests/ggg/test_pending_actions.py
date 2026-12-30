@@ -155,7 +155,9 @@ def test_text_with_a_line_break_cannot_start_a_line_of_the_realms_own():
 def test_the_arguments_and_the_note_have_limits():
     world.build()
     grant("payout")
-    assert "KB" in denied("payment_account_add", "claude-conn", on_behalf_of="alice", **{**ACCOUNT, "label": "x" * 40000})
+    assert "at most 256" in denied("payment_account_add", "claude-conn", on_behalf_of="alice", **{**ACCOUNT, "label": "x" * 40000})
+    assert "KB" in denied("payment_account_add", "claude-conn", on_behalf_of="alice",
+                          **{**ACCOUNT, "organization": "x" * 40000})  # an argument no text limit names
     out = ok("call_for", "claude-conn", method="payment_account_add", args=ACCOUNT, grantor="alice", note="Savings")
     assert card(out["pending"], "claude-conn")["note"] == "Savings"
     assert "at most 500" in denied("call_for", "claude-conn", method="payment_account_add", args=ACCOUNT,
@@ -338,6 +340,28 @@ def test_a_banned_member_cannot_approve():
     assert PendingAction[a].status == "pending" and PaymentAccount.count() == 0
 
 
+def test_what_a_delegate_prepared_is_void_once_the_delegate_is_banned():
+    world.build()
+    ok("delegation_accept", "bob", delegation=grant("payout", delegate="bob"))
+    a = file(delegate="bob")
+    sealed = card(a)["hash"]
+    ok("user_set_status", "ctl", user="bob", status="banned")
+    assert card(a)["status"] == "void"
+    assert not call("action_approve", "alice", action=a, hash=sealed)["ok"]
+    assert PaymentAccount.count() == 0
+
+
+def test_what_a_delegate_prepared_is_void_once_the_delegate_is_suspended():
+    world.build()
+    ok("delegation_accept", "bob", delegation=grant("payout", delegate="bob"))
+    a = file(delegate="bob")
+    sealed = card(a)["hash"]
+    ok("user_set_status", "ctl", user="bob", status="suspended")
+    assert card(a)["status"] == "void"
+    assert not call("action_approve", "alice", action=a, hash=sealed)["ok"]
+    assert PaymentAccount.count() == 0
+
+
 def test_an_approval_that_never_finished_reads_failed_and_is_never_retried():
     world.build()
     grant("payout")
@@ -458,6 +482,41 @@ def test_a_new_payout_account_behind_an_existing_one_says_so():
     a = file(**{**ACCOUNT, "address": "second"})
     effect = {line["label"]: line["value"] for line in card(a)["summary"]}["What changes"]
     assert "keep going to" in effect and "comes after it" in effect
+
+
+def test_an_approval_is_refused_once_what_its_card_says_no_longer_holds():
+    """Two cards, each true when it was prepared: once one has run, the other no longer says what approving it does."""
+    world.build()
+    grant("payout")
+    mine = ok("payment_account_add", "alice", **{**ACCOUNT, "address": "one"})["account"]
+    add = file(**{**ACCOUNT, "address": "two"})
+    remove = ok("payment_account_remove", "claude-conn", account=mine, on_behalf_of="alice")["pending"]
+    approved(add)
+    out = approve(remove)
+    assert not out["ok"] and out["kind"] == "conflict" and "has changed since it was prepared" in out["error"]
+    assert card(remove)["status"] == "pending" and PaymentAccount[mine] is not None
+    assert ok("action_decline", "alice", action=remove)["action"]["status"] == "declined"
+
+
+def test_an_approval_is_refused_once_the_account_its_card_names_is_gone():
+    world.build()
+    grant("payout")
+    mine = ok("payment_account_add", "alice", **{**ACCOUNT, "address": "one"})["account"]
+    remove = ok("payment_account_remove", "claude-conn", account=mine, on_behalf_of="alice")["pending"]
+    add = file(**{**ACCOUNT, "address": "two"})
+    approved(remove)
+    out = approve(add)
+    assert not out["ok"] and out["kind"] == "conflict"
+    assert card(add)["status"] == "pending" and PaymentAccount.count() == 0
+
+
+def test_a_card_that_still_holds_is_approved_later_in_its_day():
+    world.build()
+    grant("payout")
+    ok("payment_account_add", "alice", **{**ACCOUNT, "address": "one"})
+    add = file(**{**ACCOUNT, "address": "two"})
+    later(DAY - 60)
+    assert approved(add)["status"] == "done" and PaymentAccount.count() == 2
 
 
 @pytest.mark.parametrize("name,args", (("payment_account_add", ACCOUNT), ("identity_submit", {"kind": "passport"}),
@@ -662,6 +721,30 @@ def test_ggg_read_for_reads_for_the_grantor():
     out = g.ggg_read_for({"method": "ggg_me", "arg": candid("me"), "on_behalf_of": P("alice")})
     assert "alice" in chain.candid_decode(out["Ok"])
 
+
+
+def test_a_list_read_for_a_member_keeps_each_elements_own_case():
+    """A reply is encoded with its own types (ggg_api.to_binary). Left to the IC to type, Candid text made every vote in
+    a list read as the first vote's choice: all of a proposal's votes as one abstention (6 Dec 2026)."""
+    world.build()
+    grant("see")
+    p = ok("proposal_create", "bob", title="Solar panels")["proposal"]
+    for voter, choice in (("dana", "abstain"), ("alice", "yes"), ("bob", "no")):
+        ok("proposal_vote", voter, proposal=p, choice=choice)
+    fake_chain.state["caller"] = "claude-conn"
+    out = g.ggg_read_for({"method": "ggg_proposal_get", "arg": candid("proposal_get", proposal=p),
+                          "on_behalf_of": P("alice")})["Ok"]
+    assert out[:4] == b"DIDL" and not out[4:].startswith(b"(")  # binary, with the realm's own type table
+    detail = ggg_api.from_candid(Reader(chain.candid_decode(out)).args()[0], "opt ProposalDetail")
+    assert {v["voter"]: v["choice"] for v in detail["votes"]} == {
+        "dana": {"Abstain": None}, "alice": {"Yes": None}, "bob": {"No": None}}
+
+
+def test_binary_candid_is_typed_by_the_realm_as_candid_lays_it_out():
+    """The bytes ggg-mcp's encoder makes for the same value, which its replica tests check against a real realm: a vec
+    of VoteChoice, three cases sorted by their hashes, and each element's own index."""
+    want = bytes.fromhex("4449444c026d016b03e188017f87c28f027fe4dfdf8f047f010003020100")
+    assert ggg_api.to_binary([{"Abstain": None}, {"Yes": None}, {"No": None}], "vec VoteChoice") == want
 
 def test_ggg_call_for_and_read_for_refuse_what_they_must():
     world.build()

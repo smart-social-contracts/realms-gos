@@ -20,7 +20,7 @@ import hashlib
 import json
 
 from core import chain, ic_keys
-from core.candid import Reader, idl_hash
+from core.candid import Reader, idl_hash, quote
 from core.db import Conflict, Fail, NotFound, Unavailable, first
 from ggg import Realm, SignedDocument
 
@@ -66,7 +66,7 @@ def blob(data):
 
 def key_args(kind, name):
     """The fields of a management call that name the key ``name``: the derivation path and the key id."""
-    key_id = f'record {{ algorithm = variant {{ {ALGORITHM} }}; name = "{name}" }}'
+    key_id = f'record {{ algorithm = variant {{ {ALGORITHM} }}; name = {quote(name)} }}'
     return f"derivation_path = vec {{ {blob(path(kind).encode())} }}; key_id = {key_id}"
 
 
@@ -210,7 +210,7 @@ def make(kind, chained, subjects_of, body_of):
     link = previous["digest"] if previous and chained else None
     made = []
     for subject in subjects_of():
-        existing = SignedDocument[document_id(kind, subject)]
+        existing = SignedDocument["id", document_id(kind, subject)]
         if existing:  # made by another call: the next document follows it
             link = existing.digest if chained else None
             continue
@@ -265,7 +265,7 @@ def sign(kind, subjects):
     name = ic_keys.key_name()
     waiting = []
     for subject in subjects:
-        stored = SignedDocument[document_id(kind, subject)]
+        stored = SignedDocument["id", document_id(kind, subject)]
         if (stored is not None and not stored.signature and not being_signed(kind, subject)
                 and made_for(stored) == name):
             waiting.append((subject, stored))
@@ -285,7 +285,7 @@ def sign(kind, subjects):
             IN_FLIGHT.pop((kind, subject), None)
     signed = []
     for (subject, _), leaf_path in zip(waiting, paths):
-        stored = SignedDocument[document_id(kind, subject)]
+        stored = SignedDocument["id", document_id(kind, subject)]
         if not stored.signature:
             stored.root, stored.path, stored.signature = root.hex(), leaf_path, signature.hex()
             signed.append(subject)
@@ -299,7 +299,7 @@ def request(kind, subject):
     than the realm's now (it can never be signed: the error names both), Unavailable when the signature could not
     be made, whose reason is kept (``failures``) for the IT admin team and not told to the caller (it holds the realm's
     balance and what the management canister said): the document is as it was, and may be asked again. A generator."""
-    stored = SignedDocument[document_id(kind, subject)]
+    stored = SignedDocument["id", document_id(kind, subject)]
     if stored is None:
         raise NotFound(f"no document {kind}:{subject[:40]} is made")
     if not stored.signature and made_for(stored) != ic_keys.key_name():
@@ -320,7 +320,7 @@ def proof(kind, subject):
     names the realm, kind, subject, body, the previous document's digest and the key; its ``digest``; the ``root`` of its
     batch and its ``path`` to it; the ``signature`` of the root; and the verification ``code``. All as stored. Until the
     document is signed its ``root``, ``path`` and ``signature`` are empty."""
-    stored = SignedDocument[document_id(kind, subject)]
+    stored = SignedDocument["id", document_id(kind, subject)]
     if stored is None:
         return None
     return {"canonical": stored.canonical, "digest": stored.digest, "root": stored.root, "path": stored.path,

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 
@@ -42,8 +41,3 @@ def embed_candid_service_metadata(wasm_path: Path, did_path: Path) -> None:
     ]
     print(f"   📎 embedding candid:service metadata ({did_path.name} → {wasm_path.name})")
     subprocess.run(cmd, check=True)
-
-
-def default_did_for_wasm(wasm_path: Path) -> Path:
-    """Guess the sibling ``.did`` path produced by Basilisk."""
-    return wasm_path.with_suffix(".did")

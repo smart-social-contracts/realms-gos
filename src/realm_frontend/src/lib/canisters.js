@@ -4,6 +4,7 @@ import { authClient, initializeAuthClient, login } from '$lib/auth';
 import { getTestModeIIBypass } from '$lib/config.js';
 import { isEmbeddedInPortal } from '$lib/portal-bridge.ts';
 import { queryMethodNames, withConcurrentQueryDedupe } from '$lib/utils/dedupeQueries';
+import { exposeDebugActors } from '$lib/debugGlobals';
 
 let rawCreateActor, canisterId, HttpAgent, Actor;
 let importsInitialized = false;
@@ -30,10 +31,10 @@ async function initializeImports() {
 		}
 	} catch (e) {
 		console.error('Failed to load backend declarations:', e);
-		throw new Error('Could not load backend declarations. Please run: dfx generate');
+		throw new Error('Could not load backend declarations (src/declarations/realm_backend is missing).');
 	}
 
-	const agentModule = await import('@dfinity/agent');
+	const agentModule = await import('@icp-sdk/core/agent');
 	HttpAgent = agentModule.HttpAgent;
 	Actor = agentModule.Actor;
 
@@ -161,7 +162,7 @@ function initializeBackendStore() {
 			}
 
 			if (await client.isAuthenticated()) {
-				const identity = client.getIdentity();
+				const identity = await client.getIdentity();
 				agent = new HttpAgent({ identity, verifyQuerySignatures: false });
 				if (isLocalDevelopment()) {
 					await agent.fetchRootKey().catch(() => {});
@@ -218,7 +219,7 @@ export async function initBackendWithIdentity(explicitIdentity = null) {
 		const client = authClient || (await initializeAuthClient());
 
 		if (explicitIdentity || (await client.isAuthenticated())) {
-			const identity = explicitIdentity || client.getIdentity();
+			const identity = explicitIdentity || (await client.getIdentity());
 			console.log('Using authenticated identity:', identity.getPrincipal().toText());
 
 			const currentActor = get(backendStore);
@@ -310,7 +311,7 @@ export async function createQuarterActor(quarterCanisterId, explicitIdentity = n
 	if (!identity) {
 		const client = authClient || (await initializeAuthClient());
 		if (await client.isAuthenticated()) {
-			identity = client.getIdentity();
+			identity = await client.getIdentity();
 		}
 	}
 
@@ -325,6 +326,19 @@ export async function createQuarterActor(quarterCanisterId, explicitIdentity = n
 	return createActor(quarterCanisterId, { agent }, identity);
 }
 
+/** What another canister's public query `method` answers to `text`: the marketplace's, for one. */
+export async function askCanister(id, method, text) {
+	if (buildingOrTesting) return dummyActor()[method](text);
+	await initializeImports();
+	const agent = new HttpAgent({ verifyQuerySignatures: false });
+	if (isLocalDevelopment()) await agent.fetchRootKey().catch(() => {});
+	const actor = Actor.createActor(
+		({ IDL }) => IDL.Service({ [method]: IDL.Func([IDL.Text], [IDL.Text], ['query']) }),
+		{ agent, canisterId: id }
+	);
+	return actor[method](text);
+}
+
 // --- Quarter-aware backend store ---
 // Holds the currently-active actor: main realm backend OR a quarter actor.
 // Import activeQuarterId from quarters store and subscribe to swap actors.
@@ -334,11 +348,27 @@ let _currentQuarterId = null;
 
 /**
  * Switch the quarterBackend to a specific quarter canister, or back to the
- * main realm backend when quarterId is null.
+ * main realm backend when quarterId is null. Only the capital or a quarter the
+ * realm's directory lists is switched to: any other id leaves the page on the
+ * main realm backend.
  */
 export async function setActiveQuarter(quarterId) {
 	if (quarterId === _currentQuarterId) return;
 	_currentQuarterId = quarterId;
+
+	if (quarterId && !buildingOrTesting) {
+		const { isRealmQuarter } = await import('$lib/realmQuarters');
+		if (!(await isRealmQuarter(quarterId))) {
+			if (_currentQuarterId !== quarterId) return;
+			console.warn(`${quarterId} is not a quarter of this realm; staying on the main realm`);
+			const { activeQuarterId } = await import('$lib/stores/quarters');
+			activeQuarterId.set(null);
+			_currentQuarterId = null;
+			quarterBackendStore.set(get(backendStore) || backend);
+			return;
+		}
+		if (_currentQuarterId !== quarterId) return;
+	}
 
 	if (!quarterId) {
 		// Revert to main realm backend
@@ -384,9 +414,5 @@ backendStore.subscribe((actor) => {
 	}
 });
 
-// Debug helper: expose backend globally in browser console
-if (typeof window !== 'undefined') {
-	window.__debug_backend = backend;
-	window.__debug_quarterBackend = quarterBackend;
-	console.log('🔍 Debug: backend available as window.__debug_backend');
-}
+// Debug helper, in a test build only: the backend in the browser console
+exposeDebugActors({ __debug_backend: backend, __debug_quarterBackend: quarterBackend });

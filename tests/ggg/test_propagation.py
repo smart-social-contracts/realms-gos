@@ -471,11 +471,17 @@ def test_switching_by_hand_before_t_is_refused_and_after_t_it_is_harmless(monkey
 # ---- Calls between quarters carry the sender's codex checksum.
 
 
+def signed_move(sender, who):
+    """The body of a member's move from ``sender`` to this canister, as the quarter they leave signs it."""
+    signature = quarters.digest({"subject": f"User:{who}", "from": sender, "to": fake_chain.SELF, "moved_at": 1})
+    return {"user": who, "from": sender, "moved_at": 1, "signature": signature}
+
+
 def test_a_message_from_a_quarter_is_recorded_with_its_codex_and_the_flag_the_capital_gives_it(federation):
     layer = own_layer()
     install(change_list(layer))
     report("south", OTHER)
-    ok("federation_message", "south", topic="ping", body={}, codex=OTHER)
+    ok("federation_message", "south", topic="user.arrive", body=signed_move("south", "bob"), codex=OTHER)
     message = rows(FederationMessage)[-1]
     assert (message.source, message.codex) == ("south", OTHER) and compliance.of(message.compliance) != "compliant"
 
@@ -509,10 +515,12 @@ class Federation(above("federation")):
 def test_legislation_decides_on_a_message_by_the_codex_it_carries_and_the_flag_of_its_sender(monkeypatch):
     quarter(monkeypatch, "north", "south")
     activate(layered({(TOWN, "federation"): FEDERATION_CHAPTER % {"other": OTHER}}, layers=[TOWN]))
-    assert call("federation_message", "south", topic="ping", body={}, codex=OTHER)["error"] == "the sender runs sha256:bbbbbb"
-    assert ok("federation_message", "south", topic="ping", body={}, codex=expected_id(own_layer()))
-    arrival = {"user": "bob", "from": "south", "moved_at": 1, "signature": "x"}
+    moved = signed_move("south", "zoe")
+    assert call("federation_message", "south", topic="user.arrive", body=moved, codex=OTHER)["error"] == \
+        "the sender runs sha256:bbbbbb"
     Quarter["south"].compliance = compliance.valid("compliant")
+    assert ok("federation_message", "south", topic="user.arrive", body=moved, codex=expected_id(own_layer()))
+    arrival = {"user": "bob", "from": "south", "moved_at": 1, "signature": "x"}
     assert "signature does not match" in call("federation_message", "south", topic="user.arrive", body=arrival)["error"]
     Quarter["south"].compliance = compliance.valid({"NonCompliant": {"since": 5, "stale": ["arcadia"]}})
     assert "not compliant are refused" in call("federation_message", "south", topic="user.arrive", body=arrival)["error"]
@@ -592,20 +600,25 @@ def test_a_quarter_that_took_it_up_is_told_again_a_day_later_or_once_the_codex_i
     assert [body["codex"] for body in staged(federation[1])] == [expected_id(second)]
 
 
-@pytest.mark.parametrize("answer, again", [
-    ({"ok": False, "error": "a codex to stage is {codex, checksum: sha256:<64 hex digits>, at: seconds}"}, True),
-    ({"ok": True, "staged": "refused", "why": propagation.NOT_WHOLE}, False),
-], ids=["on the previous release: at its next report", "it voted to run none: a day later"])
-def test_a_quarter_that_could_not_read_it_is_told_again_at_its_next_report(federation, answer, again):
+@pytest.mark.parametrize("answer", [
+    {"ok": False, "error": "a codex to stage is {codex, checksum: sha256:<64 hex digits>, at: seconds}"},
+    rejects("south is stopped"),
+    {"ok": True, "staged": "refused", "why": propagation.NOT_WHOLE},
+], ids=["on the previous release", "it does not answer", "it voted to run none"])
+def test_a_quarter_that_did_not_take_it_is_told_again_a_day_later_however_often_it_reports(federation, answer):
     install(change_list(own_layer()))
     south = peer("south", federation_message=answer)
+    for _ in range(3):
+        report("south", "")
+        fire_due()
+    assert len(staged(south)) == 1
+    [told] = [m for m in FederationMessage.load_some(1, 50) if m and m.topic == "codex.stage" and "own" in m.body]
+    kept = told.response["south"]  # the capital's record of the codex sent whole keeps the answer
+    assert kept == answer if isinstance(answer, dict) else "south is stopped" in kept["error"]
+    later(propagation.BRING_AGAIN)
     report("south", "")
     fire_due()
-    report("south", "")
-    fire_due()
-    assert len(staged(south)) == (2 if again else 1)
-    told = [m for m in FederationMessage.load_some(1, 50) if m and m.topic == "codex.stage"]
-    assert told[-1].response == {"south": answer}  # the capital's record keeps the answer
+    assert len(staged(south)) == 2
 
 
 def test_a_quarter_that_runs_no_codex_builds_the_codex_sent_whole_and_switches_at_once(monkeypatch):
@@ -765,15 +778,14 @@ def test_a_quarter_refuses_a_revert_to_a_codex_it_never_ran_and_from_anyone_but_
 # ---- What the review found: the relay, the switch at T, and the proposal ids.
 
 
-@pytest.mark.parametrize("topic", ["codex.stage", "codex.unstage", "codex.revert"])
-def test_an_admin_cannot_relay_the_realms_own_topics_to_the_quarters(federation, topic):
+@pytest.mark.parametrize("topic", ["codex.stage", "codex.unstage", "codex.revert", "ping"])
+def test_an_admin_cannot_relay_a_message_to_the_quarters(federation, topic):
     layer = own_layer()
     body = {"codex": expected_id(layer), "checksum": change_list(layer)["checksum"], "at": 0, "proposal": "P-1"}
     refused = call("federation_message", "ctl", topic=topic, body=body)  # a holder of everything, the controller
-    assert refused["kind"] == "forbidden" and "never relayed" in refused["error"]
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     for quarter_peer in federation:
         assert quarter_peer.sent("federation_message") == []
-    assert ok("federation_message", "ctl", topic="ping", body={})["replies"].keys() == {"north", "south"}  # others go
 
 
 def required_by(name):
@@ -957,3 +969,57 @@ def test_a_codex_cannot_refuse_the_messages_that_carry_a_codex_across_the_quarte
     assert [n["title"] for n in ok("notification_list", "alice")["notifications"]] == []  # no hook saw them
     assert legislation.is_reserved("federation_message", {"topic": "codex.revert", "body": {}})
     assert not legislation.is_reserved("federation_message", {"topic": "ping", "body": {}})
+
+
+def test_a_quarter_knows_which_chapters_are_a_departments_word(federation, monkeypatch):
+    """The capital says so with the codex, and what that department holds in the capital."""
+    from ggg import UserProfile
+    from test_update_rules import CONSTITUTION, FINANCES, judges, text
+
+    install(change_list({"arcadia/constitution": text(CONSTITUTION), "arcadia/finances": text(FINANCES % 5)}))
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to, Realm["1"].status = [*judge.allowed_to, "codex.install"], "alpha"
+    assert "decided_by" not in staged(federation[0])[-1]
+    assert judges({"arcadia/finances": text(FINANCES % 7)}) == ""
+    word = staged(federation[0])[-1]["decided_by"]["arcadia/finances"]
+    assert word["department"] == "Justice" and "codex.install" in word["held"] and "treasury.manage" not in word["held"]
+    federation[1].calls.clear()
+    report("south", "")
+    fire_due()
+    assert staged(federation[1])[-1]["decided_by"] == {"arcadia/finances": word}  # the codex sent whole
+
+
+@pytest.mark.parametrize("own_justice", [True, False])
+@pytest.mark.parametrize("held, sent", [(["notification.send"], 1), (["case.view"], 0)])
+def test_a_quarter_holds_a_departments_word_to_what_it_may_do_in_the_capital(monkeypatch, held, sent, own_justice):
+    from ggg import Department, Notification, UserProfile
+
+    quarter(monkeypatch, "north")
+    layer = {"arcadia/fees": b"""
+from realms.legislation import above
+
+class Fees(above("fees")):
+    def on_profile_update(self, event):
+        self.ggg.notification_send(recipient="User:alice", topic="fees", title="Fee", body="")
+"""}
+    listed = change_list(layer)
+    capital_serving(layer, listed, running=expected_id(layer))
+    at = fake_chain.now() + HOUR
+    word = {"department": "Justice", "held": held}
+    for wrong in (["Justice"], {"arcadia/fees": "Justice"}, {"arcadia/fees": {**word, "held": "all"}}):
+        assert "decided_by is" in announce(layer, listed, at, decided_by=wrong)["error"]
+    announce(layer, listed, at, decided_by={"arcadia/fees": word, "arcadia/gone": word})
+    run_job()
+    later(HOUR)
+    for _ in range(2):  # the capital confirms the codex, and the quarter switches to it
+        fire_timers()
+        run_job()
+    assert LayeredCodex[expected_id(layer)].status == "active"
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to = [p for p in judge.allowed_to if p != "notification.send"] + ["notification.send"] * (not sent)
+    if not own_justice:  # what the quarter's own Justice may do, or that it has none, says nothing
+        Department["Justice"].delete()
+    ok("profile_update", "bob", bio="x")
+    fire_timers()
+    assert len([n for n in rows(Notification) if n.topic == "fees"]) == sent
+    assert ("fees is the word of Justice alone" in json.dumps(ok("codex_status", "alice")["failures"])) == (not sent)

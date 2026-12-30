@@ -1,5 +1,7 @@
 """Unit tests for api/licenses.py, api/config.py, api/verification.py."""
 
+import pytest
+
 from marketplace_backend.api import config as cfg_api
 from marketplace_backend.api import extensions as ext_api
 from marketplace_backend.api import licenses as lic_api
@@ -21,7 +23,7 @@ def _create_ext(extension_id="voting", developer="dev-1"):
         icon="",
         categories="other",
         screenshots="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/0.1.0",
     )
 
@@ -32,13 +34,13 @@ def _create_ext(extension_id="voting", developer="dev-1"):
 
 def test_only_controller_can_set_config(as_caller):
     as_caller("anon-1", controller=False)
-    r = cfg_api.set_file_registry_canister_id("fr-test")
+    r = cfg_api.set_file_registry_canister_id("nfs6d-saaaa-aaaae-qkjya-cai")
     assert r["success"] is False
 
     as_caller("admin", controller=True)
-    r2 = cfg_api.set_file_registry_canister_id("fr-test")
+    r2 = cfg_api.set_file_registry_canister_id("nfs6d-saaaa-aaaae-qkjya-cai")
     assert r2["success"] is True
-    assert cfg_api.get_file_registry_canister_id() == "fr-test"
+    assert cfg_api.get_file_registry_canister_id() == "nfs6d-saaaa-aaaae-qkjya-cai"
 
 
 def test_only_controller_can_set_casals_frontend(as_caller):
@@ -82,12 +84,12 @@ def test_migrates_legacy_yearly_license_pricing(as_caller):
 # ---------------------------------------------------------------------------
 
 def test_record_license_payment_rejects_non_billing_principal(as_caller):
-    as_caller("billing-svc", controller=False)
+    as_caller("ryjl3-tyaaa-aaaaa-aaaba-cai", controller=False)
     cfg_api.set_file_registry_canister_id  # smoke
 
     # Configure billing principal as someone else.
     as_caller("admin", controller=True)
-    cfg_api.set_billing_service_principal("billing-other")
+    cfg_api.set_billing_service_principal("rrkah-fqaaa-aaaaa-aaaaq-cai")
 
     # Now a different non-controller principal tries.
     as_caller("attacker", controller=False)
@@ -100,9 +102,9 @@ def test_record_license_payment_rejects_non_billing_principal(as_caller):
 
 def test_record_license_payment_works_for_billing_principal(as_caller):
     as_caller("admin", controller=True)
-    cfg_api.set_billing_service_principal("billing-svc")
+    cfg_api.set_billing_service_principal("ryjl3-tyaaa-aaaaa-aaaba-cai")
 
-    as_caller("billing-svc", controller=False)
+    as_caller("ryjl3-tyaaa-aaaaa-aaaba-cai", controller=False)
     r = lic_api.record_license_payment(
         principal="dev-1",
         stripe_session_id="cs_xyz",
@@ -195,10 +197,10 @@ def test_set_verification_status_reviewers_only(as_caller):
     as_caller("admin", controller=True)
     assert cfg_api.add_reviewer("reviewer-1")["success"] is True
     as_caller("reviewer-1", controller=False)
-    r2 = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="verified", notes="ok")
+    r2 = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="rejected", notes="ok")
     assert r2["success"] is True
     e = ext_api.get_extension_details("voting")["extension"]
-    assert e["verification_status"] == "verified"
+    assert e["verification_status"] == "rejected"
     assert e["verification_notes"] == "ok"
 
 
@@ -260,6 +262,46 @@ def test_json_grant_without_reviewer_flag_only_licenses(as_caller):
     assert lic_api.publishing_status() == {"reviewers": [], "admins": [], "licensed": ["op-1"], "names": []}
 
 
+def _local_sheet_rows(*methods):
+    """The local sheet's config rows for ``methods``, with their principals filled in as the conductor does."""
+    import json
+    from pathlib import Path
+
+    sheet = json.loads((Path(__file__).resolve().parents[3] / "casals.local.json").read_text())
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("method") in methods:
+                found.append(node)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(sheet)
+    fill = {"$principal:operator": "op-1", "$principal:reviewer": "reviewer-1"}
+    return [(row["method"], json.dumps({k: fill.get(v, v) for k, v in row["args"].items()})) for row in found]
+
+
+def test_the_local_sheets_publisher_and_reviewer_rows_run_again_without_change(as_caller):
+    """The conductor runs every row each time: a second run succeeds and takes no reviewer seat away, also from an
+    operator who still holds one from an earlier sheet."""
+    run = {"admin_grant_publisher": lic_api.grant_publisher_from_json,
+           "admin_add_reviewer": cfg_api.add_reviewer_from_json}
+    rows = _local_sheet_rows(*run)
+    assert sorted(method for method, _ in rows) == ["admin_add_reviewer", "admin_grant_publisher"]
+    as_caller("conductor", controller=True)
+    cfg_api.add_reviewer("op-1")
+    for _ in range(2):
+        for method, args in rows:
+            assert run[method](args)["success"] is True, method
+        assert lic_api.publishing_status() == {"reviewers": ["op-1", "reviewer-1"], "admins": [],
+                                               "licensed": ["op-1"], "names": []}
+    assert lic_api.has_active_license("reviewer-1") is False
+
+
 def test_json_grant_rejects_bad_input(as_caller):
     as_caller("conductor", controller=True)
     assert lic_api.grant_publisher_from_json("not json")["success"] is False
@@ -275,3 +317,23 @@ def test_status_omits_expired_licenses(as_caller):
     from .conftest import mock_ic
     mock_ic.time.return_value += 10 * 1_000_000_000
     assert lic_api.publishing_status()["licensed"] == ["new"]
+
+
+@pytest.mark.parametrize("kind,item_id", [("ext", "voting"), ("codex", "syntropia/membership"),
+                                          ("assistant", "smart-social-contracts/ashoka")])
+def test_verified_is_written_by_a_review_that_stamps_the_package_alone(as_caller, kind, item_id):
+    """set_verification_status puts a listing back to pending_review or rejects it, never verifies it: a listing is
+    verified when review_listing stamped its package on the file registry."""
+    from .test_assistants import _create as create_assistant
+    from .test_codices import _create as create_codex
+
+    as_caller("dev-1")
+    {"ext": _create_ext, "codex": create_codex, "assistant": create_assistant}[kind]()
+    as_caller("admin", controller=True)
+    assert cfg_api.add_reviewer("reviewer-1")["success"]
+    as_caller("reviewer-1", controller=False)
+    refused = ver_api.set_verification_status(item_kind=kind, item_id=item_id, status="verified", notes="")
+    assert refused["success"] is False and "use review_listing" in refused["error"]
+    assert ver_api._get_listing(kind, item_id).verification_status == "pending_review"
+    for status in ("rejected", "pending_review"):
+        assert ver_api.set_verification_status(item_kind=kind, item_id=item_id, status=status, notes="")["success"]

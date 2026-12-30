@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "realms-gos"
-version = "0.8.0-rc3"
+version = "0.9.0-rc1"
 description = "Realms GOS (Governance Operating System) - CLI and SDK for managing realms on the Internet Computer"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -12,7 +12,7 @@ license = {text = "MIT"}
 authors = [
     {name = "Realms Team", email = "team@realms.dev"}
 ]
-keywords = ["realms", "cli", "internet-computer", "dfx", "blockchain"]
+keywords = ["realms", "cli", "internet-computer", "icp", "blockchain"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -33,14 +33,14 @@ dependencies = [
     "requests>=2.28.0",
     "click>=8.0.0",
     "prompt-toolkit>=3.0.0",
-    "ic-basilisk-toolkit",
+    # Exact, as requirements.txt: the CLI packs realm backends, which bundle these
+    "ic-basilisk-toolkit==0.6.4",
+    "ic-python-db==0.17.0",
     "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
 listings = ["h3>=4.0"]
-# realms legislation check decides the forbids with Cedar as well as with Python: the canister's Cedar line
-legislation = ["cedarpy==4.12.2"]
 dev = [
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",

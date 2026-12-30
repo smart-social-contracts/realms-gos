@@ -41,8 +41,10 @@ class Procedure(above("procedure")):
         if title == "relayed zone":
             self.ggg.federation_message(topic="quarter.local_settings", body={"timezone": "Asia/Seoul"})
 '''
-# A quarter's heap made to answer as the previous release does, which has no handler for quarter.local_settings, and back.
-OLD_RELEASE = "from api import federation, quarters\ndel federation.TOPICS[quarters.LOCAL_SETTINGS]"
+# A quarter's heap made to answer as a release with no handler for quarter.local_settings does, and back. The releases
+# before the one that names an unknown topic in its refusal (up to v0.8.3-rc7) answer such a topic ok, with only the
+# message id: ``handler(c, body) if handler else {}``.
+OLD_RELEASE = "from api import federation, quarters\nfederation.TOPICS[quarters.LOCAL_SETTINGS] = lambda c, body: {}"
 THIS_RELEASE = "from api import federation, quarters\nfederation.TOPICS[quarters.LOCAL_SETTINGS] = quarters.on_local_settings"
 
 

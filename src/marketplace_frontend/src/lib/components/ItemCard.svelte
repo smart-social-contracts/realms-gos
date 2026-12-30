@@ -36,7 +36,7 @@ export let thumbnail = "";
         <span class="dev" class:mono={!developerName && looksLikePrincipal(developer)}>{$_('card.by')} {developerLabel(developer, developerName)}</span>
         {#if installs > 0}
           <span class="dot">·</span>
-          <span>{$_('card.installs', { values: { count: formatCount(installs) } })}</span>
+          <span title={$_('card.installs_note')}>{$_('card.installs', { values: { count: formatCount(installs) } })}</span>
         {/if}
       </p>
     </div>
@@ -98,7 +98,6 @@ export let thumbnail = "";
     font-size: 1.4rem; flex-shrink: 0;
     color: var(--text);
   }
-  .icon .ti { font-size: 1.5rem; line-height: 1; }
   .title-block { flex: 1; min-width: 0; }
   .title-line { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
   h3 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text); }

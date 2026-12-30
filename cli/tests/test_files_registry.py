@@ -11,7 +11,6 @@ def test_resolve_registry_explicit_wins():
 
 
 def test_resolve_registry_prefers_canister_ids(tmp_path):
-    (tmp_path / "dfx.json").write_text("{}", encoding="utf-8")
     (tmp_path / "canister_ids.json").write_text(
         '{"file_registry": {"demo": "krch6-ryaaa-aaaas-amw3q-cai"}}',
         encoding="utf-8",

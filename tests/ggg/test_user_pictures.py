@@ -163,7 +163,7 @@ def test_an_avatar_stored_before_pictures_were_kept_still_shows_and_may_be_sent_
 
 def test_a_move_carries_the_picture_and_leaves_no_copy(monkeypatch):
     quarter(monkeypatch, "north", "south")
-    reply("south", "federation_message", member="bob")
+    reply("south", "federation_message", member="bob", home_taken=True)
     url = data_url("face.webp")
     ok("profile_update", "bob", avatar=url)
     ok("self_change_quarter", "bob", quarter="south")

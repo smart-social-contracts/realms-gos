@@ -22,6 +22,8 @@
 	} from '$lib/utils/sidebar-active';
 	import { IconLogin, IconLayoutDashboard } from '@tabler/icons-svelte';
 	import SidebarFold from './SidebarFold.svelte';
+	import { homeQuarter, isPublicPage, signInStepHref } from '$lib/homeQuarter';
+	import { portalSharePathFromUrl } from '$lib/portal-redirect-path';
 	// @ts-ignore
 	import { backend, quarterBackendStore } from '$lib/canisters';
 
@@ -269,6 +271,22 @@
 
 </script>
 
+<!-- A public page opens without asking which quarter is the visitor's: the menu offers to say it. -->
+{#snippet whichQuarter()}
+	{#if $homeQuarter.status === 'needed' && isPublicPage(navPathname)}
+		<div class="px-3 pt-5 pb-1" data-testid="which-quarter">
+			<p class="text-xs leading-relaxed text-gray-500">{$_('quarter_search.menu_prompt')}</p>
+			<a
+				href={signInStepHref(portalSharePathFromUrl($page.url))}
+				class="mt-1 inline-block text-sm font-medium text-gray-700 underline hover:text-gray-900"
+				onclick={handleNavClick}
+			>
+				{$_('quarter_search.question')}
+			</a>
+		</div>
+	{/if}
+{/snippet}
+
 <!-- Mobile drawer: fill the pane under the header (no guessed top-16 gap). -->
 <div
 	class="mobile-nav-drawer absolute inset-0 z-[60] lg:hidden {drawerHidden ? 'pointer-events-none' : ''}"
@@ -346,6 +364,7 @@
 							</SidebarFold>
 						</div>
 						{/if}
+						{@render whichQuarter()}
 						{#if $profilesLoading || $sidebarLoading}
 							<div class="py-4 flex items-center justify-center">
 								<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>
@@ -513,6 +532,7 @@
 			{/if}
 
 			<!-- Loading State -->
+			{@render whichQuarter()}
 			{#if $profilesLoading || $sidebarLoading}
 				<div class="py-4 flex items-center justify-center">
 					<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>

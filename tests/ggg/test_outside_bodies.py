@@ -6,7 +6,7 @@ import ggg_api
 import ggg_methods as g
 import world
 from core import op
-from ggg import Department, Dispatch, Document, Event, External, Notification, Proposal, User
+from ggg import Department, Dispatch, Document, Event, External, Notification, Proposal, User, Realm
 from kit import call, denied, direct, later, ok
 from test_crypto import REPORT, health
 from test_ratios import stored_as_version_1
@@ -64,6 +64,7 @@ def test_an_outside_body_is_registered_whole_and_by_the_holder_of_the_permission
 def test_registering_an_outside_body_is_the_realms_to_decide():
     world.build()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("external_add", "ctl", **GAZETTE)["proposal"]
     assert External.count() == 0
     for voter in world.PEOPLE:

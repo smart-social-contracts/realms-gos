@@ -30,26 +30,26 @@ TEAMS_JSON = SCRIPT_DIR / "teams.json"
 CYCLEOPS_CANISTER = "qc4nb-ciaaa-aaaap-aawqa-cai"
 CYCLEOPS_NETWORK = "ic"
 
+# icp prints replies as Candid text; the CLI's reader turns them into Python values.
+sys.path.insert(0, str(REPO_ROOT / "cli"))
+from realms.cli.candid_text import parse_reply  # noqa: E402
 
-def _dfx(args: list[str], *, output_json: bool = False) -> str:
-    cmd = ["dfx"] + args + ["--network", CYCLEOPS_NETWORK]
-    if output_json:
-        cmd += ["--output", "json"]
+
+def _icp(args: list[str]) -> str:
+    cmd = ["icp"] + args + ["-n", CYCLEOPS_NETWORK]
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
     if r.returncode != 0:
-        print(f"  WARN dfx failed: {' '.join(args[:5])}... → {r.stderr.strip()[:200]}", file=sys.stderr)
+        print(f"  WARN icp failed: {' '.join(args[:5])}... → {r.stderr.strip()[:200]}", file=sys.stderr)
         return ""
     return r.stdout.strip()
 
 
 def _call(method: str, arg: str, *, query: bool = True, json_out: bool = True):
+    """The reply as Python values (json_out), or icp's Candid text."""
     mode = ["--query"] if query else []
-    raw = _dfx(
-        ["canister", "call", CYCLEOPS_CANISTER, method, arg] + mode,
-        output_json=json_out,
-    )
+    raw = _icp(["canister", "call", CYCLEOPS_CANISTER, method, arg] + mode)
     if json_out and raw:
-        return json.loads(raw)
+        return parse_reply(raw)
     return raw
 
 
@@ -76,7 +76,7 @@ def discover_teams() -> dict[str, str]:
 
 
 def get_team_balance(team_principal: str) -> dict:
-    raw = _dfx(
+    raw = _icp(
         ["canister", "call", CYCLEOPS_CANISTER, "teams_accountsBalance",
          f'(record {{ teamID = principal "{team_principal}" }})'],
     )
@@ -160,7 +160,7 @@ def main():
     print("Discovering teams...", file=sys.stderr)
     teams = discover_teams()
     if not teams:
-        print("ERROR: no teams found (check dfx identity)", file=sys.stderr)
+        print("ERROR: no teams found (check the icp identity)", file=sys.stderr)
         sys.exit(1)
     print(f"  Found {len(teams)} team(s): {', '.join(teams.values())}", file=sys.stderr)
 

@@ -82,7 +82,7 @@ _short_aliases = ["core", "core.models", "api"]
 _api_short_modules = [
     "api.config", "api.developers", "api.extensions", "api.codices", "api.assistants",
     "api.likes", "api.rankings", "api.licenses", "api.verification",
-    "api.status", "api.approval", "api.admin", "api.uploads",
+    "api.status", "api.approval", "api.admin", "api.uploads", "api.transfers",
 ]
 
 # 1. Install short-name aliases pointing at marketplace_backend.*.
@@ -180,6 +180,8 @@ def _reset_state():
         LikeEntity,
         MarketplaceConfigEntity,
         PurchaseEntity,
+        RetiredListingEntity,
+        TransferOfferEntity,
     )
     for cls in (
         ExtensionListingEntity,
@@ -190,12 +192,19 @@ def _reset_state():
         DeveloperLicenseEntity,
         DeveloperProfileEntity,
         MarketplaceConfigEntity,
+        RetiredListingEntity,
+        TransferOfferEntity,
     ):
         try:
             for inst in list(cls.instances()):
                 inst.delete()
         except Exception:
             pass
+        # A fresh canister issues ids from 1: ids an earlier test used are not left as gaps in this one
+        db = Database.get_instance()
+        counter = f"{cls.get_full_type_name()}_id"
+        if db.load("_system", counter) is not None:
+            db.delete("_system", counter)
     mock_ic.time.return_value = int(time.time() * 1_000_000_000)
     mock_ic.caller.return_value = "anon-principal"
     mock_ic.is_controller.return_value = False
@@ -203,6 +212,32 @@ def _reset_state():
 
 
 YEAR_SECONDS = 365 * 24 * 3600
+
+
+# What the file registry answers hand_over_package with when it has nothing of the listing yet
+HANDED_OVER = '{"ok": true, "namespaces": []}'
+
+
+def settle(value, reply=HANDED_OVER):
+    """The reply of a marketplace call that may wait on the file registry (a generator, such as an admin's transfer or
+    an accepted offer), the registry answering ``reply``; any other value as it is."""
+    if not hasattr(value, "send"):
+        return value
+    sent = None
+    while True:
+        try:
+            value.send(sent)
+        except StopIteration as stop:
+            return stop.value
+        sent = reply
+
+
+def mark_verified(item_kind: str, item_id: str) -> None:
+    """A listing as a review that stamped its package leaves it (api.approval.review_package): its row alone, for a test
+    whose subject is not the review."""
+    from marketplace_backend.api.verification import _get_listing
+
+    _get_listing(item_kind, item_id).verification_status = "verified"
 
 
 def grant_license(principal: str, *, duration_seconds: float = YEAR_SECONDS) -> None:
@@ -250,3 +285,16 @@ def advance_time():
     def _set(seconds_from_now: float = 0):
         mock_ic.time.return_value = int((time.time() + seconds_from_now) * 1_000_000_000)
     return _set
+
+
+def run_upgrade(steps=None) -> int:
+    """What an upgrade does: post_upgrade records that a reindex is due, and the timer runs it step by step.
+
+    Runs ``steps`` steps, or all of them when None; returns how many ran."""
+    from marketplace_backend.core import models
+
+    models.start_reindex()
+    ran = 0
+    while (steps is None or ran < steps) and models.reindex_step():
+        ran += 1
+    return ran

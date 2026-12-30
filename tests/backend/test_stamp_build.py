@@ -31,6 +31,7 @@ def stamp_build(tmp_path, monkeypatch):
         ("rev-parse", "--short", "HEAD"): "abc1234",
         ("rev-parse", "HEAD"): "abc1234" + "0" * 33,
         ("log", "-1", "--format=%cI"): "2026-10-29T13:19:19+00:00",
+        ("log", "-1", "--format=%ct"): "1793279959",  # the same time
     }
     monkeypatch.setattr(module, "_git", lambda _repo, *args: git.get(args))
     versions = {
@@ -90,3 +91,31 @@ def test_every_placeholder_in_status_is_one_the_script_knows(stamp_build):
         for rel in stamp_build.FILES:
             found = set(stamp_build.TOKEN.findall(_read(stamp_build, canister, rel)))
             assert found <= known, f"{canister}/{rel}: {found - known}"
+
+
+# ── the build time: one commit, one wasm ────────────────────────────────────
+
+
+def test_the_build_time_is_source_date_epoch_when_it_is_set(stamp_build, monkeypatch):
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1798000000")
+    assert stamp_build.stamp_values("v0.8.3")["BUILT_AT_ISO_PLACEHOLDER"] == "2026-12-23T04:26:40Z"
+
+
+def test_the_build_time_is_the_commits_otherwise(stamp_build, monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    assert stamp_build.stamp_values("v0.8.3")["BUILT_AT_ISO_PLACEHOLDER"] == "2026-10-29T13:19:19Z"
+
+
+def test_the_build_time_is_now_only_without_either(stamp_build, monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    monkeypatch.setattr(stamp_build, "_git", lambda _repo, *args: None)
+    before = stamp_build.datetime.now(stamp_build.timezone.utc).replace(microsecond=0)
+    built = stamp_build.datetime.strptime(stamp_build.stamp_values(None)["BUILT_AT_ISO_PLACEHOLDER"],
+                                          "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=stamp_build.timezone.utc)
+    assert before <= built <= stamp_build.datetime.now(stamp_build.timezone.utc)
+
+
+def test_a_source_date_epoch_that_is_no_number_stops_the_stamp(stamp_build, monkeypatch):
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "yesterday")
+    with pytest.raises(SystemExit, match="SOURCE_DATE_EPOCH"):
+        stamp_build.stamp_values("v0.8.3")

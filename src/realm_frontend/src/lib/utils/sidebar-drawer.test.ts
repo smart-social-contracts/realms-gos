@@ -22,7 +22,8 @@ describe('sidebar drawer vs desktop rail', () => {
 		expect(sidebar).toContain('mobile-nav-drawer');
 		expect(sidebar).toContain('drawer-backdrop');
 		expect(sidebar).toContain('drawer-panel');
-		expect(sidebar).toContain("aria-label=\"Close menu\"");
+		// The label is in the locale files since 4142d3ed.
+		expect(sidebar).toContain("aria-label={$_('chrome.close_menu')}");
 		expect(sidebar).toMatch(/drawerHidden \? 'pointer-events-none'/);
 		expect(sidebar).toContain('@media (min-width: 1024px)');
 		expect(sidebar).toMatch(/\.mobile-nav-drawer[\s\S]*pointer-events:\s*none/);

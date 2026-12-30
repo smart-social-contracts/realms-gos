@@ -13,4 +13,5 @@ class Treasury(Row):
     # fee_differences_epoch: realm_monitor reports them until the epoch ends
     fee_differences = Integer(default=0)
     fee_differences_epoch = Integer(default=0)
+    payrolls_done = Json([])  # the last payrolls in which everyone was paid (api.treasury.finished)
     realm = OneToOne("Realm", "treasury")

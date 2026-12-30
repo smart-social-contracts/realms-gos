@@ -1,5 +1,5 @@
-# ── IC / dfx ────────────────────────────────────────────────────────────────
-.dfx
+# ── IC ─────────────────────────────────────────────────────────────────────
+.icp/cache/
 .external-wasms/
 .external-assets/
 .basilisk
@@ -41,8 +41,7 @@ declarations
 
 # ── Logs / test artifacts ───────────────────────────────────────────────────
 *.log
-logs/*
-!logs/.gitkeep
+logs/
 integration-test-logs/
 playwright-report/
 test-results/
@@ -97,3 +96,6 @@ gos-as-a-service/
 # Nested private repo (smart-social-contracts/realms-strategy) — never commit into this public repo
 realms-strategy/
 .ggg-mirror.txt
+
+# Editor settings are personal; type checking is in pyrightconfig.json
+.vscode/

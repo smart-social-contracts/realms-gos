@@ -8,8 +8,10 @@ import { test, expect } from '@playwright/test';
  * then make inter-canister calls back through the injected realm_backend actor.
  *
  * Requires canisters file_registry / realm_backend / realm_frontend to be deployed
- * locally via `bash scripts/test_runtime_frontend_extension.sh` first. The test
- * then connects to the realm_frontend asset canister over localhost:4943.
+ * locally, with the test_bench extension's bundle in file_registry. (The script
+ * that once did this called realm methods the current backend does not have, and
+ * was removed.) The test then connects to the realm_frontend asset canister over
+ * localhost:4943.
  *
  * Env vars:
  *   REALM_FRONTEND_CANISTER_ID   — canister id of realm_frontend (required)

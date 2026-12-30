@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the realm backend wasm on the Cedar template and check it exports ``read`` and ``run``.
+"""Build the realm backend wasm on the pinned basilisk template and check it exports ``read`` and ``run``.
 
     python3 scripts/pack_realm_backend.py [--version vX.Y.Z] [--variant production|test] [--gzip]
 
@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "realm_backend"
+ENTRY = "src/realm_backend/main.py"  # relative to ROOT, where basilisk runs
 WASM = ROOT / ".basilisk" / "realm_backend" / "realm_backend.wasm"
 ENDPOINTS = ('service : (text) -> {', '"read" : (text, text) -> (text) query;', '"run" : (text, text) -> (text);')
 VARIANTS = ("production", "test")
@@ -33,7 +34,7 @@ TEST_ONLY_SYMBOLS = (b"REALMS_TEST_BUILD_AUTH_BYPASS", b"NON_PRODUCTION_NETWORKS
                      b"test_mode_user_self_registration")
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from basilisk_cedar_template import apply_cedar_template_env, require_cedar_build  # noqa: E402
+from basilisk_template import apply_realm_template_env, require_sandbox  # noqa: E402
 from embed_candid_metadata import embed_candid_service_metadata  # noqa: E402
 
 
@@ -77,9 +78,12 @@ def pack(version=None, variant=DEFAULT_VARIANT):
     try:
         setup.write_text(stamp_version(original, version or snapshot_version()))
         select_build_variant(variant)
-        env = apply_cedar_template_env()
+        env = apply_realm_template_env()
         env["CANISTER_CANDID_PATH"] = str(SRC / "realm_backend.did")
-        subprocess.run([sys.executable, "-m", "basilisk", "realm_backend", str(SRC / "main.py")],
+        # The entry relative to the checkout: basilisk reads its types from every file under the first directory
+        # named "src" on the entry's path, so an absolute path in a checkout below another "src" directory
+        # (…/src/realms-gos/src/…) would build another .did and wasm.
+        subprocess.run([sys.executable, "-m", "basilisk", "realm_backend", ENTRY],
                        cwd=ROOT, env=env, check=True)
     finally:
         setup.write_text(original)
@@ -88,16 +92,18 @@ def pack(version=None, variant=DEFAULT_VARIANT):
     missing = [e for e in ENDPOINTS if e not in did]
     if missing:
         sys.exit(f"not exported: {missing}")
-    require_cedar_build(WASM)
+    require_sandbox(WASM)
     verify_build_variant(WASM, variant)
     return WASM
 
 
 def release_gzip(wasm):
-    """What a release publishes: the wasm with its candid:service metadata, gzipped next to it."""
+    """What a release publishes: the wasm with its candid:service metadata, gzipped next to it. The gzip header holds
+    no time (``mtime=0``), so one wasm gzips to one file."""
     embed_candid_service_metadata(wasm, SRC / "realm_backend.did")
     gz = wasm.with_suffix(".wasm.gz")
-    with open(wasm, "rb") as plain, gzip.open(gz, "wb", compresslevel=9) as packed:
+    with open(wasm, "rb") as plain, open(gz, "wb") as raw, \
+            gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as packed:
         shutil.copyfileobj(plain, packed)
     return gz
 

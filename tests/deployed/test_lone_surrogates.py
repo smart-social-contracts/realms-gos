@@ -53,7 +53,7 @@ def town(wasm_of, people):
     ]:
         out = realm.call("setup_step", {"step": step, **args}, sender=who)
         assert out["ok"], out
-    assert realm.call("setup_launch", {}, sender=founder)["ok"]
+    realm.launch(founder)
     return realm
 
 

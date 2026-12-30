@@ -12,8 +12,9 @@
 // The tests share one case after the other and run in this order. A verdict can only be made final, and a penalty
 // carried out, after a 14-day appeal window the realm fixes; the spec stops where that window begins.
 import { expect, test, type Page } from '@playwright/test';
-import { Ed25519KeyIdentity } from '@dfinity/identity';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { openExtension, type ExtensionPage } from './fixtures/extension';
+import { expectDone } from './fixtures/ops';
 import {
 	founderIdentity,
 	loadRealm,
@@ -36,9 +37,9 @@ const RUN = Date.now().toString(36);
 const person = (seed: number) => Ed25519KeyIdentity.generate(new Uint8Array(32).fill(seed));
 const founder = () => founderIdentity(realm);
 const claimant = memberIdentity();
-// The defendant is also a court clerk, who holds dispute.assign: when case_assign refuses them, it is the rule
-// against a party acting in their own case. (The realm words a party's refusal the same whether or not they hold the
-// permission, so the other refusals below do not tell the two apart.)
+// The defendant holds a judge's permissions too, dispute.accept and dispute.assign among them, and sits at no court:
+// when the realm refuses them, it is the rule against a party acting in their own case. (The realm words a party's
+// refusal the same whether or not they hold the permission, so the claimant's refusals do not tell the two apart.)
 const defendant = person(41);
 const judge = person(42);
 const outsider = person(43);
@@ -112,7 +113,7 @@ type Reply = Record<string, unknown>;
 /** Calls `op` as `who` and expects the realm to have done it. */
 async function done(op: string, args: Record<string, unknown>, who: Ed25519KeyIdentity) {
 	const reply: Reply = await runOp(realm, op, args, who);
-	expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+	expectDone(op, reply);
 	return reply;
 }
 
@@ -171,10 +172,10 @@ async function executeVerdict(app: ExtensionPage, decision: string) {
 }
 
 // What the journey goes through, one test after the other.
-let communityCourt: string;
-let supremeCourt: string;
+let districtCourt: string;
+let appealCourt: string;
 let judgeSeat: string;
-let supremeSeat: string;
+let appealSeat: string;
 const title = `The fence ${RUN}`;
 let dispute: string;
 let caseId: string;
@@ -185,37 +186,37 @@ let penaltyVerdict: string;
 test.describe.configure({ mode: 'serial' });
 
 test('the realm seats a judge at each court', async ({ page }) => {
-	await done('realm_join', {}, defendant);
-	await done('realm_join', {}, judge);
+	await done('realm_join', { code: realm.invite_code }, defendant);
+	await done('realm_join', { code: realm.invite_code }, judge);
 	const courts = await rows<Court>('Court');
 	const idOf = (name: string) => courts.find((c) => c.name === name)?.id;
-	communityCourt = idOf('Community Court')!;
-	supremeCourt = idOf('Constitutional Court')!;
-	expect(communityCourt && supremeCourt, 'the codex seeded the realm courts').toBeTruthy();
+	districtCourt = idOf('District Court')!;
+	appealCourt = idOf('Court of Appeals')!;
+	expect(districtCourt && appealCourt, 'the codex seeded the realm courts').toBeTruthy();
 
 	await passByVote('Make a judge a judge', 'role_assign', {
 		user: principal(judge),
 		profile: 'justice.judge'
 	});
-	await passByVote('Make the defendant a court clerk', 'role_assign', {
+	await passByVote('Make the defendant a judge', 'role_assign', {
 		user: principal(defendant),
-		profile: 'justice.court_clerk'
+		profile: 'justice.judge'
 	});
-	await passByVote('Seat the judge at the community court', 'judge_appoint', {
+	await passByVote('Seat the judge at the district court', 'judge_appoint', {
 		user: principal(judge),
-		court: communityCourt
+		court: districtCourt
 	});
-	await passByVote('Seat the founder at the constitutional court', 'judge_appoint', {
+	await passByVote('Seat the founder at the court of appeals', 'judge_appoint', {
 		user: principal(founder()),
-		court: supremeCourt
+		court: appealCourt
 	});
 
 	const judges = await rows<Judge>('Judge');
 	const seat = (who: Ed25519KeyIdentity, court: string) =>
 		judges.find((j) => j.user === principal(who) && j.court === court && j.status === 'active')?.id;
-	judgeSeat = seat(judge, communityCourt)!;
-	supremeSeat = seat(founder(), supremeCourt)!;
-	expect(judgeSeat && supremeSeat, 'both judges hold an active seat').toBeTruthy();
+	judgeSeat = seat(judge, districtCourt)!;
+	appealSeat = seat(founder(), appealCourt)!;
+	expect(judgeSeat && appealSeat, 'both judges hold an active seat').toBeTruthy();
 
 	const { app, close } = await justiceOf(page, judge);
 	try {
@@ -232,14 +233,14 @@ test('a member files a case against another member', async ({ page }) => {
 		await app.getByRole('button', { name: 'Create litigation', exact: true }).click();
 		await app.locator('#jl-defendant').fill(principal(defendant));
 		await app.locator('#jl-title').fill(title);
-		await app.locator('#jl-desc').fill('The fence of the square stands on the wrong side.');
+		// The page shares a description only with the people of the courts the member chooses. Both courts here are run
+		// by the Justice department, where no seat is filled (a judge's seat is the court's), so nobody could read one:
+		// the case is filed without a description, as the page offers.
 		await app.getByRole('button', { name: 'Create Litigation', exact: true }).click();
 		const created = app.getByText(/Litigation case \S+ created!/);
 		await expect(created).toBeVisible({ timeout: 120_000 });
 		dispute = /case (\S+) created!/.exec(await created.innerText())![1];
 		await snap(page, 'filed');
-
-		await expect(app.getByText(title).first()).toBeVisible();
 	} finally {
 		await close();
 	}
@@ -250,6 +251,38 @@ test('a member files a case against another member', async ({ page }) => {
 		status: 'filed',
 		case: ''
 	});
+});
+
+test('the member finds the case in their list, with no button to accept it', async ({ page }) => {
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await openDispute(app, title);
+		await expect(app.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
+	} finally {
+		await close();
+	}
+});
+
+// The defendant above holds a judge's permissions and lists every case: a member who does not finds a case against them too.
+test('a member finds the case against them in their list', async ({ page }) => {
+	const against = `The hedge ${RUN}`;
+	const filed = await done(
+		'dispute_file',
+		{ respondent: principal(claimant), title: against },
+		defendant
+	);
+	const { disputes } = await readOp(realm, 'dispute_list_mine', {}, claimant);
+	expect((disputes as Dispute[]).map((d) => d.id)).toEqual(
+		expect.arrayContaining([dispute, filed.dispute])
+	);
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await expect(app.getByText(against).first()).toBeVisible();
+		await expect(app.getByText(title).first()).toBeVisible();
+		await snap(page, 'the member lists the case against them');
+	} finally {
+		await close();
+	}
 });
 
 test('a non-member cannot file a case', async () => {
@@ -279,33 +312,21 @@ test.fixme('a non-member who tries to file on the page is told why', async ({ pa
 	}
 });
 
-test('the parties and a judge cannot accept the case into a court', async ({ page }) => {
+test('neither a party nor an outsider can accept the case into a court', async () => {
 	await leavesUnchanged(['Dispute', 'Case'], async () => {
-		const accept = { dispute, court: communityCourt };
+		const accept = { dispute, court: districtCourt };
 		await refused('dispute_accept', accept, claimant, /you are a party/);
 		await refused('dispute_accept', accept, defendant, /you are a party/);
-		await refused('dispute_accept', accept, judge, /needs dispute\.accept/);
+		await refused('dispute_accept', accept, outsider, /needs dispute\.accept/);
 	});
-
-	const { app, close } = await justiceOf(page, claimant);
-	try {
-		await openDispute(app, title);
-		await expect(
-			app.getByRole('button', { name: 'Accept', exact: true }),
-			'the claimant is not offered to accept their own dispute'
-		).toHaveCount(0);
-		await snap(page, 'the claimant has no accept button');
-	} finally {
-		await close();
-	}
 	expect((await row<Dispute>('Dispute', dispute)).status).toBe('filed');
 });
 
-test('the administrator accepts the case into the community court', async ({ page }) => {
+test('the administrator accepts the case into the district court', async ({ page }) => {
 	const { app, close } = await justiceOf(page, founder());
 	try {
 		await openDispute(app, title);
-		await app.getByLabel('Court ID').fill(communityCourt);
+		await app.getByLabel('Court ID').fill(districtCourt);
 		await app.getByRole('button', { name: 'Accept', exact: true }).click();
 		await expect(app.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
 		await snap(page, 'accepted');
@@ -316,7 +337,7 @@ test('the administrator accepts the case into the community court', async ({ pag
 	expect(accepted.status).toBe('accepted');
 	caseId = accepted.case;
 	expect(await row<Case>('Case', caseId)).toMatchObject({
-		court: communityCourt,
+		court: districtCourt,
 		plaintiff: `User:${principal(claimant)}`,
 		defendant: `User:${principal(defendant)}`,
 		status: 'filed'
@@ -343,12 +364,7 @@ test('the defendant cannot assign a judge to their own case', async () => {
 		await refused('case_assign', { case: caseId, judge: judgeSeat }, defendant, /you are a party/);
 		await refused('case_assign', { case: caseId, judge: judgeSeat }, claimant, /you are a party/);
 		// A judge of another court cannot be given the case either.
-		await refused(
-			'case_assign',
-			{ case: caseId, judge: supremeSeat },
-			founder(),
-			/does not sit at/
-		);
+		await refused('case_assign', { case: caseId, judge: appealSeat }, founder(), /does not sit at/);
 	});
 	expect((await row<Case>('Case', caseId)).status).toBe('filed');
 });
@@ -445,9 +461,8 @@ test('a verdict with a fine records it and does not carry it out', async ({ page
 		claimant
 	);
 	const second = filed.dispute as string;
-	penaltyCase = (
-		await done('dispute_accept', { dispute: second, court: communityCourt }, founder())
-	).case as string;
+	penaltyCase = (await done('dispute_accept', { dispute: second, court: districtCourt }, founder()))
+		.case as string;
 	await done('case_assign', { case: penaltyCase, judge: judgeSeat }, founder());
 	const drafted = await done(
 		'verdict_draft',
@@ -503,28 +518,32 @@ test('a party appeals the verdict and the court above grants it', async ({ page 
 	);
 	const appealed = await done('appeal_file', { verdict: penaltyVerdict }, defendant);
 	const appeal = appealed.appeal as string;
-	expect(appealed.court).toBe(supremeCourt);
+	expect(appealed.court).toBe(appealCourt);
 	expect((await row<Case>('Case', penaltyCase)).status).toBe('appealed');
 	await leavesUnchanged(['Appeal', 'Case'], () =>
 		refused('appeal_file', { verdict: penaltyVerdict }, claimant, /cannot be appealed/)
 	);
 	expect((await rows<Appeal>('Appeal')).filter((a) => a.case === penaltyCase)).toHaveLength(1);
 
-	// A judge of the court below, who does not hold appeal.allow, cannot decide the appeal. (The rule that only a
-	// judge of the appeal court decides it is not exercised: the permission is checked first.)
+	// A judge of the court below holds appeal.allow, and still only a judge of the appeal's court decides it.
 	await leavesUnchanged(['Appeal', 'Verdict', 'Case'], () =>
-		refused('appeal_decide', { appeal, granted: true, decision: 'x' }, judge, /needs appeal\.allow/)
+		refused(
+			'appeal_decide',
+			{ appeal, granted: true, decision: 'x' },
+			judge,
+			new RegExp(`only a judge of ${appealCourt} decides ${appeal}`)
+		)
 	);
 	await done('appeal_decide', { appeal, granted: true, decision: 'for the defendant' }, founder());
 
 	const decided = await row<Appeal>('Appeal', appeal);
-	expect(decided).toMatchObject({ status: 'granted', court: supremeCourt });
+	expect(decided).toMatchObject({ status: 'granted', court: appealCourt });
 	const verdicts = (await rows<Verdict>('Verdict')).filter((v) => v.case === penaltyCase);
 	expect(verdicts.find((v) => v.id === penaltyVerdict)?.status).toBe('overturned');
 	expect(verdicts.find((v) => v.id === decided.new_verdict)).toMatchObject({
 		decision: 'for the defendant',
 		status: 'issued',
-		issued_by: supremeSeat
+		issued_by: appealSeat
 	});
 	expect((await row<Case>('Case', penaltyCase)).status).toBe('verdict_issued');
 

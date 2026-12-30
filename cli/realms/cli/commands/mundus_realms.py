@@ -1,9 +1,10 @@
 """The realms of a local mundus: minted through its GaaS portal, launched by their founders, given a swarm.
 
 Each realm is born the way a person makes one: ``request_deployment`` on the realm registry, which the portal's wizard
-sends, signed by the founder. The founder's key is geister's key for (seed, "founder"), so the swarm's administration
-is the realm's administrator. Then the founder does what the wizard does at launch (extensions, branding, setup steps,
-launch) and opens the realm to a browser with two invite codes.
+sends, signed by the founder. The founder's key is geister's key for (seed, "founder"), made with this machine's geister
+secret file, so the swarm's administration is the realm's administrator, where the codex keeps one after the launch, or
+sits in the ``office`` the mundus file gives its founder. Then the founder does what the wizard does at
+launch (extensions, branding, setup steps, launch) and opens the realm to a browser with two invite codes.
 
 What each realm became is kept in ``<state>/realms/<name>.json``.
 
@@ -233,28 +234,77 @@ def mint(m, name: str) -> None:
 # -- launch
 
 
+def checkout_package(m, package: str):
+    """(version, digest) of ``package`` as `realms files publish` publishes it from the mundus's checkout, or None for
+    one the checkout does not hold: the install names that digest as its checksum, which the founder approves in
+    setup with marketplace approval kept on. A registry that kept an earlier publish of the same version with other
+    bytes is a refusal that names both digests."""
+    from .extension import checkout_package_digest
+
+    for folder in (m.realms_dir / "extensions" / "extensions", m.realms_dir / "codices" / "codices"):
+        if (folder / package / "manifest.json").is_file():
+            _, version, digest = checkout_package_digest(str(folder / package))
+            return version, digest
+    return None
+
+
+def ask(call, op: str, args: dict) -> dict:
+    """``op`` as the founder or, where the realm's codex left them no permission for it, the proposal they file for it."""
+    reply = call(op, args)
+    if reply.get("kind") != "forbidden":
+        return reply
+    return {**call("proposal_create", {"title": op, "action": {"op": op, "args": args}}), "requires_vote": True}
+
+
+def install_one(call, args: dict, launched: bool) -> dict:
+    """``extension_install`` with ``args`` as the founder: in setup at once, the checksum it names approved by the
+    founder; after the launch, as a realm-wide proposal that names it, which the founder votes for (``ok`` once it ran;
+    one still open or ended otherwise says so, in ``error``)."""
+    if not launched or "checksum" not in args:
+        reply = call("extension_install", args)
+    else:
+        filed = call("proposal_create", {"title": f"Install {args['extension']} {args['version']}",
+                                         "action": {"op": "extension_install", "args": args}})
+        reply = {**filed, "requires_vote": True}
+    if not reply.get("ok"):
+        return reply
+    from ..realm_api import outcome
+
+    ran, said = outcome(reply, call, vote=True)
+    return {**reply, "ok": ran, "error": None if ran else said}
+
+
 def install_extensions(m, call, codex: str, extra: list) -> list:
     """What the setup wizard installs first at launch: the core extensions, the codex's dependencies and the realm's
-    own extras, each at its newest version in the platform file registry; an installed one older than that is
-    upgraded. A realm's pages are extensions, the home screen included."""
+    own extras, each at the version the checkout publishes, naming its digest (``checkout_package``), or else at its
+    newest version in the platform file registry, which the trust policy then decides on; an installed one older than
+    that is upgraded. A realm's pages are extensions, the home screen included."""
     wanted = list(json.loads((m.realms_dir / "core-extensions.json").read_text())["core_extensions"])
     manifest = m.realms_dir / "codices" / "codices" / codex / "manifest.json"
     if codex and manifest.exists():
         wanted += json.loads(manifest.read_text()).get("dependencies", [])
     wanted += extra
     have = {x["id"]: x.get("version") for x in call("extension_list", {"count": 500}, read=True).get("extensions", [])}
+    from ..package_digest import UNCHECKED, checks_checksums
+
     available, results = published(m), []
+    status = call("status", read=True)
+    launched = status.get("status") not in (None, "setup")
+    checked = checks_checksums(status)
     for ext in dict.fromkeys(wanted):
-        version = newest(available.get(ext, []))
+        if not checked and not m.spec.get("local_no_approval"):
+            results.append({"extension": ext, "ok": False, "error": UNCHECKED})
+            continue
+        mine = checkout_package(m, ext) if checked else None
+        version = mine[0] if mine else newest(available.get(ext, []))
         if ext in have and (not version or newest([have[ext] or "0", version]) == have[ext]):
             continue  # installed, and no newer version is published
-        if not version:
+        if not version or version not in available.get(ext, []):
             results.append({"extension": ext, "ok": False, "error": "not published in the file registry"})
             continue
-        out = call("extension_install", {"extension": ext, "version": version})
-        ok = bool(out.get("ok")) and not out.get("requires_vote")
-        results.append({"extension": ext, "version": version, "ok": ok,
-                        "error": None if ok else out.get("error") or f"filed as proposal {out.get('proposal')}"})
+        args = {"extension": ext, "version": version, **({"checksum": mine[1]} if mine else {})}
+        out = install_one(call, args, launched)
+        results.append({"extension": ext, "version": version, "ok": bool(out.get("ok")), "error": out.get("error")})
     for r in results:
         print(f"    extension {r['extension']} {r.get('version', '')}: {'ok' if r['ok'] else r['error']}", flush=True)
     return results
@@ -376,12 +426,15 @@ def launch(m, name: str) -> bool:
         return out
 
     todo = do("setup_state").get("todo") or []
-    if "trust_policy" in todo:
+    # Marketplace approval stays on: each install names the digest of what the checkout published. A mundus file that
+    # sets ``local_no_approval`` turns it off, for a local network only, and says so.
+    if m.spec.get("local_no_approval") and "trust_policy" in todo:
+        print(f"    {name}: local_no_approval: marketplace approval off, this realm installs any code", flush=True)
         do("setup_step", step="trust_policy", require_marketplace_approval=False)
     symbol = currency(m, name)
     if "tokens" in todo:
         do("setup_step", step="tokens", accounting_currency=symbol, accounting_currency_decimals=8)
-    # A codex bills in its own token (dominion: DOM): unregistered, its hooks fail ("unknown Token 'DOM'").
+    # The codex bills in it: unregistered, its hooks fail ("unknown Token 'DOM'").
     do("token_register", symbol=symbol, ledger=token_ledger(m, name), decimals=8, fee=10_000)
     record["extensions"] = install_extensions(m, call, record["codex"], e.get("extensions", []))
     texts = looks(m, name)
@@ -391,11 +444,13 @@ def launch(m, name: str) -> bool:
     do("governance_update", voting_window=m.spec.get("voting_window", 180))
     if m.spec.get("test_sign_in", True):
         do("realm_configure", test_mode=True, test_flags=TEST_FLAGS)
-    out = do("setup_launch")
     invites = {}
-    for profile, uses in (("member", 50), ("admin", 5)):
+    for profile, uses in (("member", 50), ("admin", 5)):  # in setup: from the launch on, a codex may not let the founder invite
         made = do("invite_create", profile=profile, code=f"{name}-{profile}", max_uses=uses)
         invites[profile] = (made.get("invite") or {}).get("code", "")
+    if e.get("office"):
+        do("appoint", position=e["office"], user=record["founder"])
+    out = do("setup_launch")
     status = call("status", read=True)
     record.update(launch_steps=steps, launched=bool(out.get("ok")), status=status.get("status"),
                   browser_invites=invites)
@@ -431,10 +486,12 @@ def sign_in(m, test: bool) -> None:
     network is the mundus identity."""
     sys.path.insert(0, str(m.realms_dir / "scripts"))
     import e2e_gaas_scale as portal
+    from ..realm_api import outcome
 
     for record in records(m):
-        out = as_founder(m, record)("realm_configure", {"test_mode": test, "test_flags": {k: test for k in TEST_FLAGS}})
-        print(f"  {record['name']}: {'ok' if out.get('ok') and not out.get('requires_vote') else out}")
+        call = as_founder(m, record)
+        out = ask(call, "realm_configure", {"test_mode": test, "test_flags": {k: test for k in TEST_FLAGS}})
+        print(f"  {record['name']}: {outcome(out, call, vote=True)[1] if out.get('ok') else out.get('error')}")
     dr = platform(m)
     b = dr.bindings(dr.conductor_backend())
     portal.through_multisig(Path(dr.PROJECT_DIR), m.identity, b["multisig"], b["realm-registry-backend"],
@@ -483,7 +540,7 @@ def urls(m) -> str:
         lines += [f"{r['display_name']} ({r['name']}: {layer or r['codex'] or 'no codex'}, {r.get('status', 'not launched')})",
                   f"  open     {r['frontend_url']}/",
                   f"  join     {r['frontend_url']}{join}",
-                  f"  invites  member {codes.get('member', '-')}   admin {codes.get('admin', '-')}",
+                  f"  invites  member {codes.get('member', '-')}   admin {codes.get('admin', '-')} (a member, if the codex has no admins)",
                   f"  backend  {r['backend']}   founder {r['founder']}"]
         for q in r.get("quarters", []):
             lines.append(f"  quarter  {q['name']}  http://{q['frontend']}.localhost:{port(m)}/   backend {q['backend']}"

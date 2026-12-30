@@ -47,6 +47,24 @@ export function isActionHref(href: string | undefined | null): boolean {
 	return Boolean(path) && !PLACEHOLDER_HREFS.has(path);
 }
 
+/** The realm's card of a notice's sender (``notification_list``'s ``from``): ``kind`` (user, office, realm, quarter),
+ * ``name``, a member's ``seats``, and ``by``, the member who sent it from an office. */
+export type SenderCard =
+	| { kind?: string; name?: string; seats?: string[]; by?: string }
+	| null
+	| undefined;
+
+/** "Laia Ferrer · Head of Economy" (a member), "Economy · Laia Ferrer" (from an office), "València" (a realm),
+ * "Russafa" (a quarter); empty when the realm gave no card. */
+export function senderName(card: SenderCard): string {
+	if (!card) return '';
+	const name = (card.name || '').trim();
+	if (card.kind === 'office') return [name, (card.by || '').trim()].filter(Boolean).join(' · ');
+	if (card.kind === 'realm' || card.kind === 'quarter') return name || (card.kind === 'realm' ? 'Realm' : 'Quarter');
+	const seats = (card.seats || []).map((s) => s.trim()).filter(Boolean).join(', ');
+	return [name, seats].filter(Boolean).join(' · ');
+}
+
 export function formatSender(notice: Pick<NoticeItem, 'sender' | 'sender_name'>): string {
 	const name = (notice.sender_name || '').trim();
 	if (name) return name;

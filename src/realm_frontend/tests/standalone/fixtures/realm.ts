@@ -5,8 +5,8 @@ import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { test, type FrameLocator, type Page } from '@playwright/test';
-import { Actor, HttpAgent } from '@dfinity/agent';
-import { DelegationChain, Ed25519KeyIdentity } from '@dfinity/identity';
+import { Actor, HttpAgent, type SignIdentity } from '@icp-sdk/core/agent';
+import { DelegationChain, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 
 export interface StandaloneRealm {
 	network_url: string;
@@ -18,6 +18,8 @@ export interface StandaloneRealm {
 	token_ledger: string;
 	founder: string;
 	founder_seed: string;
+	/** An invite code for the people the specs make: the realm takes members by invitation (agora). */
+	invite_code: string;
 	name: string;
 	/** The icp identity that deployed the realm (a standalone realm's file names it). */
 	identity?: string;
@@ -158,7 +160,7 @@ export async function reloadIfInterrupted(page: Page, frame: FrameLocator): Prom
 	return true;
 }
 
-const opsIdl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) =>
+const opsIdl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
 	IDL.Service({
 		read: IDL.Func([IDL.Text, IDL.Text], [IDL.Text], ['query']),
 		run: IDL.Func([IDL.Text, IDL.Text], [IDL.Text], [])
@@ -171,7 +173,7 @@ async function callOp(
 	realm: StandaloneRealm,
 	name: string,
 	args: Record<string, unknown>,
-	identity?: Ed25519KeyIdentity
+	identity?: SignIdentity
 ): Promise<Record<string, unknown>> {
 	const agent = await HttpAgent.create({
 		host: realm.network_url,
@@ -190,7 +192,7 @@ export function readOp(
 	realm: StandaloneRealm,
 	name: string,
 	args: Record<string, unknown> = {},
-	identity?: Ed25519KeyIdentity
+	identity?: SignIdentity
 ) {
 	return callOp('read', realm, name, args, identity);
 }
@@ -200,7 +202,7 @@ export function runOp(
 	realm: StandaloneRealm,
 	name: string,
 	args: Record<string, unknown>,
-	identity: Ed25519KeyIdentity
+	identity: SignIdentity
 ) {
 	return callOp('run', realm, name, args, identity);
 }

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 type Op = (args: Record<string, unknown>) => unknown;
@@ -9,8 +12,21 @@ const { ops, read, run, registry } = vi.hoisted(() => {
 		ops,
 		read: vi.fn(call),
 		run: vi.fn(call),
-		registry: { listRegistryCodices: vi.fn(), getExtensionManifest: vi.fn(), listRegistryExtensions: vi.fn() }
+		registry: {
+			listRegistryCodices: vi.fn(),
+			getExtensionManifest: vi.fn(),
+			listRegistryExtensions: vi.fn(),
+			getReleaseListText: vi.fn(),
+			// The latest versions of the ids asked for, from what the registry lists (file-registry-client.latestVersions).
+			latestVersions: vi.fn()
+		}
 	};
+});
+
+registry.latestVersions.mockImplementation(async (_registry: string, _category: string, ids: Iterable<string>) => {
+	const wanted = new Set(ids);
+	const listed = ((await registry.listRegistryExtensions()) ?? []) as { ext_id: string; latest: string }[];
+	return new Map(listed.filter((e) => wanted.has(e.ext_id)).map((e) => [e.ext_id, e.latest]));
 });
 
 let actorReadyResolve: () => void;
@@ -39,7 +55,11 @@ vi.mock('$lib/file-registry-client', () => ({
 	getFileRegistryCanisterIds: () => []
 }));
 
-vi.mock('./ledgerSymbol', () => ({ lookupLedgerSymbol: vi.fn().mockResolvedValue('AAA') }));
+const ledgerDecimals = vi.hoisted(() => vi.fn(async (_ledger: string) => 8));
+vi.mock('./ledgerSymbol', () => ({
+	lookupLedgerSymbol: vi.fn().mockResolvedValue('AAA'),
+	lookupLedgerDecimals: ledgerDecimals
+}));
 
 import coreExtensions from '../../../../../core-extensions.json';
 
@@ -86,6 +106,7 @@ function useOps(overrides: Record<string, Op> = {}) {
 		{
 			setup_state: () => setupState(),
 			codex_status: () => codexStatus(),
+			status: () => ({ ok: true, version: 'v0.8.4', installs_by_checksum: true }),
 			token_catalog: () => ({ ok: true, tokens: [{ symbol: 'AAA', ledger: 'aaa-ledger', decimals: 8 }] }),
 			realm_info: () => ({ ok: true, realm: { status: 'alpha' } })
 		},
@@ -97,6 +118,8 @@ beforeEach(() => {
 	vi.resetModules();
 	read.mockClear();
 	run.mockClear();
+	registry.getReleaseListText.mockReset();
+	registry.getReleaseListText.mockResolvedValue(null); // a registry that holds no list of the release
 	useOps();
 	actorReadyResolve();
 });
@@ -118,6 +141,19 @@ describe('fetchSetupState', () => {
 		expect(run).toHaveBeenCalledWith('setup_state', {});
 	});
 
+	it("carries the realm's voting rules and who chose each, as codex_status shows them", async () => {
+		const rules = {
+			voting_window: { value: 10 * 86400, chosen_by: 'governance' },
+			voting_threshold: { value: 50_000_000, chosen_by: '' },
+			voting_quorum: { value: 30_000_000, chosen_by: 'governance' }
+		};
+		useOps({ codex_status: () => ({ ...codexStatus(), governance: { applied: [], unused: [], rules } }) });
+		const { fetchSetupState } = await import('./api');
+		expect((await fetchSetupState()).voting_rules).toEqual(rules);
+		useOps();
+		expect((await fetchSetupState()).voting_rules).toBeUndefined(); // a release that does not show them
+	});
+
 	it('falls back to the public realm status for a caller who may not configure the realm', async () => {
 		useOps({ setup_state: () => ({ ok: false, error: 'setup_state needs realm.configure' }) });
 		const { fetchSetupState } = await import('./api');
@@ -125,6 +161,26 @@ describe('fetchSetupState', () => {
 
 		expect(state.status).toBe('alpha');
 		expect(state.is_caller_authorized).toBe(false);
+	});
+});
+
+describe('pollSetupStatus', () => {
+	it("watches the realm with the public status query, never the paid setup_state", async () => {
+		useOps({ status: () => ({ ok: true, status: 'setup', name: 'Agora' }) });
+		const { pollSetupStatus } = await import('./api');
+		expect(await pollSetupStatus()).toEqual({ status: 'setup', launch: null });
+		expect(read.mock.calls.map(([name]) => name)).toEqual(['status']);
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it("is what the open wizard's timer calls", () => {
+		const page = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '../../routes/(no-sidebar)/setup/+page.svelte'),
+			'utf8'
+		);
+		const timer = page.slice(page.indexOf('const timer = setInterval('), page.indexOf('}, 8000);'));
+		expect(timer).toContain('pollSetupStatus()');
+		expect(timer).not.toContain('fetchSetupState');
 	});
 });
 
@@ -141,6 +197,28 @@ describe('listAvailableCodices', () => {
 			{ id: 'syntropia', versions: ['1.0.0'], name: 'Syntropia', description: 'A codex', repository: '' }
 		]);
 		expect(registry.listRegistryCodices).toHaveBeenCalledWith('registry-id');
+	});
+});
+
+describe('codexVoting', () => {
+	it('reads the voting rules the chosen version of the codex declares, 0 included', async () => {
+		const { codexVoting } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 20, voting_window_days: 14 } });
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 20, windowDays: 14 });
+		expect(registry.getExtensionManifest).toHaveBeenCalledWith('registry-id', 'agora', '1.4.2');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 0 } });
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 0, windowDays: null });
+	});
+
+	it('tells a codex that declares none from a manifest that could not be read', async () => {
+		const { codexVoting } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { approval_threshold: 0.5 } });
+		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toEqual({
+			quorumPercent: null,
+			windowDays: null
+		});
+		registry.getExtensionManifest.mockResolvedValue(null);
+		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toBeNull();
 	});
 });
 
@@ -285,13 +363,46 @@ describe('pollUntilCodexInstalled', () => {
 	});
 });
 
+/** A fresh browser's storage: another origin, or the portal's frame, starts with one. ``quota``: the most it keeps. */
+function useStorage(quota = Infinity) {
+	const store = new Map<string, string>();
+	vi.stubGlobal('localStorage', {
+		getItem: (key: string) => store.get(key) ?? null,
+		setItem: (key: string, value: string) => {
+			if (value.length > quota) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+			store.set(key, value);
+		}
+	});
+}
+
+/**
+ * A realm in setup that keeps the branding setup_step gives it, as the backend does: only the fields sent (the call
+ * goes as JSON, which drops an undefined one) are set, and setup_state shows them.
+ */
+function brandingRealm(overrides: Record<string, Op> = {}) {
+	const realm: Record<string, unknown> = { logo_url: '', background_image_url: '', primary_color: '' };
+	useOps({
+		...extensionsMissing([]),
+		codex_install: () => ({ ok: true }),
+		setup_step: ({ step, ...values }) => {
+			if (step === 'branding') Object.assign(realm, JSON.parse(JSON.stringify(values)));
+			return { ok: true };
+		},
+		setup_state: () => setupState(realm),
+		realm_image: ({ image }) => ({ ok: true, image, value: realm[image as string] }),
+		setup_launch: () => ({ ok: true, status: 'alpha' }),
+		...overrides
+	});
+	return realm;
+}
+
+const LOGO = `data:image/png;base64,${'L'.repeat(400)}`;
+const BACKGROUND = `data:image/jpeg;base64,${'B'.repeat(400)}`;
+const CODEX = { package: 'syntropia', version: '1.0.0' };
+
 describe('setup draft and launch', () => {
 	beforeEach(() => {
-		const store = new Map<string, string>();
-		vi.stubGlobal('localStorage', {
-			getItem: (key: string) => store.get(key) ?? null,
-			setItem: (key: string, value: string) => store.set(key, value)
-		});
+		useStorage();
 	});
 
 	afterEach(() => {
@@ -299,6 +410,7 @@ describe('setup draft and launch', () => {
 	});
 
 	it('keeps the draft and its images in this browser', async () => {
+		brandingRealm();
 		const { saveSetupDraft, fetchSetupDraftAsset } = await import('./api');
 		const saved = await saveSetupDraft({
 			codex: { package: 'syntropia', version: '1.0.0' },
@@ -311,6 +423,125 @@ describe('setup draft and launch', () => {
 		});
 		expect(await fetchSetupDraftAsset('logo')).toBe('data:image/png;base64,AA');
 		expect(await fetchSetupDraftAsset('background')).toBeNull();
+	});
+
+	it('gives the realm the images when the founder saves them, so a launch from a fresh browser keeps them', async () => {
+		const realm = brandingRealm();
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus, fetchSetupState } = await import('./api');
+		await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		expect(realm).toMatchObject({ logo_url: LOGO, background_image_url: BACKGROUND });
+
+		// The founder goes on in another browser, or inside the portal's frame: this storage holds no image.
+		useStorage();
+		await saveSetupDraft({ codex: CODEX, token: 'AAA', branding: { colors: { primary: '#1E6B52' } } });
+		// The wizard shows the images the realm holds.
+		expect((await fetchSetupState()).branding).toMatchObject({
+			logo_data_url: LOGO,
+			background_data_url: BACKGROUND
+		});
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toEqual({ logo_url: LOGO, background_image_url: BACKGROUND, primary_color: '#1E6B52' });
+		const launchBranding = run.mock.calls.filter(([name, args]) => name === 'setup_step' && args?.step === 'branding');
+		expect(launchBranding.at(-1)?.[1]).toEqual({ step: 'branding', primary_color: '#1E6B52' });
+	});
+
+	it('gives the realm the images when this browser has no room to keep them', async () => {
+		useStorage(LOGO.length);
+		const realm = brandingRealm();
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+
+		const saved = await saveSetupDraft({
+			codex: CODEX,
+			branding: { logo_data_url: LOGO, background_data_url: BACKGROUND }
+		});
+		expect(saved).toMatchObject({ success: true, draft: { branding: { logo: true, background: true } } });
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toMatchObject({ logo_url: LOGO, background_image_url: BACKGROUND });
+	});
+
+	it('tells the founder when this browser cannot keep the draft at all', async () => {
+		useStorage(0);
+		brandingRealm();
+		const { saveSetupDraft } = await import('./api');
+
+		const saved = await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO } });
+		expect(saved.success).toBe(false);
+		expect(saved.error).toMatch(/could not keep the setup draft.*quota has been exceeded/i);
+	});
+
+	it("shows the realm's refusal of an image and keeps nothing of it", async () => {
+		const realm = brandingRealm({
+			setup_step: () => ({ ok: false, error: 'logo_url is above 960,000 characters (an image of about 700 KiB)' })
+		});
+		const { saveSetupDraft, fetchSetupDraftAsset } = await import('./api');
+
+		expect(await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO } })).toEqual({
+			success: false,
+			error: 'logo_url is above 960,000 characters (an image of about 700 KiB)'
+		});
+		expect(realm.logo_url).toBe('');
+		expect(await fetchSetupDraftAsset('logo')).toBeNull();
+	});
+
+	it('sends the realm an image once, not again with every save', async () => {
+		brandingRealm();
+		const { saveSetupDraft } = await import('./api');
+		await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		await saveSetupDraft({ branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		await saveSetupDraft({ branding: { logo_data_url: LOGO, background_data_url: `${BACKGROUND}A` } });
+
+		const sent = run.mock.calls.filter(([name]) => name === 'setup_step').map(([, args]) => args);
+		expect(sent).toEqual([
+			{ step: 'branding', logo_url: LOGO, background_image_url: BACKGROUND },
+			{ step: 'branding', background_image_url: `${BACKGROUND}A` }
+		]);
+	});
+
+	it("launches with the realm's image, not an older one this browser cached", async () => {
+		const realm = brandingRealm();
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		// The founder replaces the logo in another browser, then comes back here and launches.
+		realm.logo_url = `${LOGO}Y`;
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toMatchObject({ logo_url: `${LOGO}Y`, background_image_url: BACKGROUND });
+		const launchBranding = run.mock.calls.filter(([name, args]) => name === 'setup_step' && args?.step === 'branding');
+		expect(launchBranding.at(-1)?.[1]).toEqual({ step: 'branding' });
+	});
+
+	it('launches with the cached images where the realm has none (a draft an older release kept)', async () => {
+		const realm = brandingRealm();
+		localStorage.setItem(
+			'realm_setup_draft:',
+			JSON.stringify({ draft: { codex: CODEX, branding: { logo: true } }, assets: { logo: LOGO } })
+		);
+		const { startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toMatchObject({ logo_url: LOGO, background_image_url: '' });
+	});
+
+	it('keeps a save made while an image is on its way to the realm', async () => {
+		let arrive = () => {};
+		brandingRealm({
+			setup_step: () => new Promise((resolve) => (arrive = () => resolve({ ok: true })))
+		});
+		const { saveSetupDraft } = await import('./api');
+		const withImage = saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO } });
+		await vi.waitFor(() => expect(run).toHaveBeenCalledWith('setup_step', expect.anything()));
+		await saveSetupDraft({ identity: { manifesto: 'We share' } });
+		arrive();
+		await withImage;
+
+		const stored = JSON.parse(localStorage.getItem('realm_setup_draft:') ?? 'null');
+		expect(stored.draft).toMatchObject({ identity: { manifesto: 'We share' }, branding: { logo: true } });
 	});
 
 	it('applies the draft step by step, then opens the realm', async () => {
@@ -351,6 +582,90 @@ describe('setup draft and launch', () => {
 		]);
 	});
 
+	it('adopts the token with one call, in the decimals of the ledger, and keeps it in the draft', async () => {
+		useOps({ setup_step: ({ step, ...realm }) => setupState(realm) });
+		ledgerDecimals.mockImplementationOnce(async () => 6);
+		const { saveSetupToken, fetchSetupState } = await import('./api');
+		const token = { symbol: 'USDX', token_canister_id: 'six-ledger' };
+		const saved = await saveSetupToken(token, { ...token, decimals: 8 });
+		expect(ledgerDecimals).toHaveBeenCalledWith('six-ledger');
+		expect(run.mock.calls).toEqual([
+			[
+				'setup_step',
+				{
+					step: 'tokens',
+					token_canister_id: 'six-ledger',
+					accounting_currency: 'USDX',
+					accounting_currency_decimals: 6
+				}
+			]
+		]);
+		expect(saved).toEqual({
+			success: true,
+			state: {
+				token: { token_canister_id: 'six-ledger', symbol: 'USDX', decimals: 6 },
+				realm_token_canister_id: 'six-ledger',
+				draft: { step: 'branding', token }
+			}
+		});
+		expect((await fetchSetupState()).draft).toEqual({ step: 'branding', token });
+
+		run.mockClear();
+		ledgerDecimals.mockImplementationOnce(async () => {
+			throw new Error('IC0503');
+		});
+		await saveSetupToken(token, { token_canister_id: 'quiet-ledger', symbol: 'QQQ', decimals: 2 });
+		expect(run).toHaveBeenCalledWith('setup_step', expect.objectContaining({ accounting_currency_decimals: 2 }));
+	});
+
+	it('keeps no token in the draft that the realm refused, or did not take', async () => {
+		const { saveSetupToken, fetchSetupState } = await import('./api');
+		const token = { symbol: 'BAD', token_canister_id: 'bad-ledger' };
+		useOps({ setup_step: () => ({ ok: false, error: 'the ledger did not answer icrc1_fee' }) });
+		expect(await saveSetupToken(token, token)).toEqual({
+			success: false,
+			error: 'the ledger did not answer icrc1_fee'
+		});
+		useOps({ setup_step: () => setupState() });
+		expect(await saveSetupToken(token, token)).toEqual({
+			success: false,
+			error: 'Could not apply treasury ledger'
+		});
+		expect((await fetchSetupState()).draft).toEqual({});
+	});
+
+	it('gives the realm the languages the founder chose, the primary one first', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'syntropia', version: '1.0.0' },
+			token: 'AAA',
+			identity: { manifesto: 'We share' },
+			languages: { languages: ['en', 'ca', 'es'], primary_language: 'ca' }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const realmStep = run.mock.calls.find(([name, args]) => name === 'setup_step' && args?.step === 'realm');
+		expect(realmStep?.[1]).toEqual(
+			expect.objectContaining({ step: 'realm', manifesto: 'We share', languages: ['ca', 'en', 'es'] })
+		);
+	});
+
+	it('leaves the realm its languages when the founder chose none', async () => {
+		const { launchLanguages } = await import('./api');
+		expect(launchLanguages(undefined)).toBeUndefined();
+		expect(launchLanguages({ languages: [], primary_language: 'en' })).toBeUndefined();
+		expect(launchLanguages({ languages: ['es', 'en'] })).toEqual(['es', 'en']);
+		expect(launchLanguages({ languages: ['es', 'en'], primary_language: 'fr' })).toEqual(['es', 'en']);
+	});
+
 	it('sets the voting window the founder chose before opening the realm', async () => {
 		useOps({
 			...extensionsMissing([]),
@@ -372,6 +687,100 @@ describe('setup draft and launch', () => {
 		const names = run.mock.calls.map(([name]) => name).filter((name) => name !== 'setup_state');
 		expect(names.slice(-2)).toEqual(['governance_update', 'setup_launch']);
 		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({ voting_window: 0 });
+	});
+
+	it('sets the quorum the founder chose, after the codex is installed, before opening the realm', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'layered', version: '1.0.0' },
+			token: 'AAA',
+			governance: { voting_window: 3 * 86400, voting_quorum: 0 }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const names = run.mock.calls.map(([name]) => name).filter((name) => name !== 'setup_state');
+		expect(names.indexOf('codex_install')).toBeLessThan(names.indexOf('governance_update'));
+		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
+			voting_window: 3 * 86400,
+			voting_quorum: 0
+		});
+	});
+
+	it('sends no voting rule when the founder chose none, as when the codex could not be read', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'agora', version: '1.4.2' },
+			token: 'AAA',
+			governance: {}
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const names = run.mock.calls.map(([name]) => name);
+		expect(names).toContain('setup_launch');
+		expect(names).not.toContain('governance_update');
+	});
+
+	it('keeps whether the founder changed the window in the draft, and never sends it', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'agora', version: '1.4.2' },
+			token: 'AAA',
+			governance: { voting_window: 3 * 86400, window_chosen: true }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
+			voting_window: 3 * 86400
+		});
+	});
+
+	it('says what to do when the realm refuses to launch without a quorum', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			setup_launch: () => ({
+				ok: false,
+				error: 'nobody has decided the quorum of realm-wide votes: install a codex that declares one, ...'
+			})
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		const { founderLaunchError } = await import('./wizardLogic');
+		await saveSetupDraft({ codex: { package: 'layered', version: '1.0.0' }, token: 'AAA' });
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('failed'));
+
+		const failed = (await fetchSetupLaunchStatus()).steps.find((step) => step.status === 'failed');
+		expect(failed?.name).toBe('complete');
+		expect(founderLaunchError(failed?.error)).toMatch(/Enter one under "Quorum" in the review/);
 	});
 
 	it('stops before the codex when an extension the realm needs is not published', async () => {
@@ -408,5 +817,137 @@ describe('isAmbiguousInstallError', () => {
 			isAmbiguousInstallError(new Error('Cannot determine if the call was successful'))
 		).toBe(true);
 		expect(isAmbiguousInstallError(new Error('Network error'))).toBe(false);
+	});
+});
+
+
+describe('the list of the packages of the realm\'s release', () => {
+	beforeEach(() => {
+		useStorage();
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const D = (c: string) => 'sha256:' + c.repeat(64);
+	const LIST = {
+		format: 'realms-gos/packages-lock 1',
+		gos_version: '0.8.4',
+		packages: [
+			{ id: 'syntropia', kind: 'codex', version: '1.2.0', digest: D('1') },
+			{ id: 'public_dashboard', kind: 'extension', version: '1.3.11', digest: D('2') },
+			{ id: 'voting', kind: 'extension', version: '1.14.2', digest: D('3') },
+			{ id: 'zone_selector', kind: 'extension', version: '1.4.0', digest: D('4') }
+		]
+	};
+	const pinned = (digests: string[]) => () => setupState({ trusted_approvers: digests });
+
+	it('is read from release/<the status version without its v>/', async () => {
+		registry.getReleaseListText.mockResolvedValue(JSON.stringify(LIST));
+		useOps({ setup_state: pinned([]) });
+		const { realmReleaseList } = await import('./api');
+		const release = await realmReleaseList();
+		expect(registry.getReleaseListText).toHaveBeenCalledWith('registry-id', '0.8.4');
+		expect(release?.list.packages.get('voting')).toEqual({ kind: 'extension', version: '1.14.2', digest: D('3') });
+	});
+
+	it('offers only the codices it lists, at the listed version, asking for them and reading no listing', async () => {
+		registry.getReleaseListText.mockResolvedValue(JSON.stringify(LIST));
+		registry.listRegistryCodices.mockClear();
+		registry.listRegistryCodices.mockResolvedValue([
+			{ codex_id: 'syntropia', versions: ['1.1.0', '1.2.0', '1.3.0'], latest: '1.3.0' },
+			{ codex_id: 'dominion', versions: ['1.0.1'], latest: '1.0.1' }
+		]);
+		registry.getExtensionManifest.mockResolvedValue({ name: 'Syntropia' });
+		const { listAvailableCodices } = await import('./api');
+		const offered = await listAvailableCodices();
+		expect(offered.map((c) => [c.id, c.versions])).toEqual([['syntropia', ['1.2.0']]]);
+		expect(registry.getExtensionManifest).toHaveBeenCalledWith('registry-id', 'syntropia', '1.2.0');
+		expect(registry.listRegistryCodices).not.toHaveBeenCalled();
+	});
+
+	it('leaves out a codex it lists that the registry does not hold at the listed version', async () => {
+		registry.getReleaseListText.mockResolvedValue(JSON.stringify(LIST));
+		registry.getExtensionManifest.mockResolvedValue(null);
+		const { listAvailableCodices } = await import('./api');
+		expect(await listAvailableCodices()).toEqual([]);
+	});
+
+	it('installs the listed versions, naming the listed digests the realm pins', async () => {
+		registry.listRegistryExtensions.mockClear();
+		registry.getReleaseListText.mockResolvedValue(JSON.stringify(LIST));
+		useOps({
+			...extensionsMissing(['public_dashboard']),
+			setup_state: pinned([D('1'), D('2'), D('3'), D('4')]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({ codex: { package: 'syntropia', version: '1.2.0' }, token: 'AAA' });
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+		const installs = run.mock.calls.filter(([name]) => name === 'extension_install').map(([, args]) => args);
+		expect(installs).toEqual([
+			{ extension: 'public_dashboard', version: '1.3.11', checksum: D('2') },
+			{ extension: 'zone_selector', version: '1.4.0', checksum: D('4') }
+		]);
+		expect(registry.listRegistryExtensions).not.toHaveBeenCalled(); // not the registry's newest
+		expect(run.mock.calls.find(([name]) => name === 'codex_install')?.[1]).toEqual({
+			codex: 'syntropia',
+			version: '1.2.0',
+			checksum: D('1')
+		});
+	});
+
+	it('installs nothing of a list changed after the installer pinned it', async () => {
+		registry.getReleaseListText.mockResolvedValue(JSON.stringify(LIST));
+		useOps({
+			...extensionsMissing(['public_dashboard']),
+			setup_state: pinned([D('1'), D('3'), D('4')]), // public_dashboard's listed digest is not pinned
+			setup_step: () => ({ ok: true })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({ codex: { package: 'syntropia', version: '1.2.0' }, token: 'AAA' });
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('failed'));
+		const failed = (await fetchSetupLaunchStatus()).steps.find((s) => s.status === 'failed');
+		expect(failed?.error).toMatch(/which this realm does not pin; the list changed after the installer checked it/);
+		expect(run.mock.calls.some(([name]) => name === 'extension_install' || name === 'codex_install')).toBe(false);
+	});
+
+	it('stops where the realm pins digests and its list is gone, since it was set up from one', async () => {
+		useOps({ setup_state: pinned([D('1')]) });
+		const { realmReleaseList } = await import('./api');
+		await expect(realmReleaseList()).rejects.toThrow(
+			'The list of release 0.8.4, which this realm was set up from, is not in its file registry'
+		);
+	});
+
+	it('passes a failed read on, never taking it for "no list"', async () => {
+		useOps({ setup_state: () => ({ ok: false, error: 'the realm is out of cycles' }) });
+		const { realmReleaseList } = await import('./api');
+		await expect(realmReleaseList()).rejects.toThrow('the realm is out of cycles');
+		useOps({ status: () => ({ ok: false, error: 'status is unavailable' }) });
+		await expect(realmReleaseList()).rejects.toThrow('status is unavailable');
+		expect(registry.getReleaseListText).not.toHaveBeenCalled();
+	});
+
+	it('stops on a status without a version', async () => {
+		useOps({ status: () => ({ ok: true }) });
+		const { realmReleaseList } = await import('./api');
+		await expect(realmReleaseList()).rejects.toThrow("The realm's status names no version");
+	});
+
+	it('works as before where the registry holds no list', async () => {
+		registry.listRegistryCodices.mockResolvedValue([
+			{ codex_id: 'syntropia', versions: ['1.1.0', '1.2.0'], latest: '1.2.0' },
+			{ codex_id: 'dominion', versions: ['1.0.1'], latest: '1.0.1' }
+		]);
+		registry.getExtensionManifest.mockResolvedValue({ name: 'x' });
+		const { listAvailableCodices } = await import('./api');
+		expect((await listAvailableCodices()).map((c) => c.id)).toEqual(['syntropia', 'dominion']);
 	});
 });

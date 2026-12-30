@@ -89,10 +89,26 @@ def own_chapter_file(chapter: str, realm: str) -> str:
     return "calendar.json" if subject_matter == CALENDAR else subject_matter + ".py"
 
 
-def chapter_entry(tree: Path, commit: str, repo: str, realm: str, chapter: str) -> dict:
-    """The entry of ``set`` for ``chapter``: where the bytes are at ``commit``, and their checksum and size."""
-    name = own_chapter_file(chapter, realm)
-    data = bytes_at(tree, commit, realm, name)
+def adopted(tree: Path, commit: str, repo: str, realm: str, source: str) -> List[dict]:
+    """The entries of ``set`` that make every chapter of the model ``source`` the realm's own: a realm adopts it as its
+    law, instead of following it. The bytes are the model's, and the realm changes them from then on by its own votes."""
+    source_id(source)
+    if source == realm:
+        raise LegislationError(f"{realm} does not adopt its own chapters: use --set")
+    prefix = git(tree, "rev-parse", "--show-prefix").decode().strip()
+    listed = git(tree, "ls-tree", "--full-tree", "--name-only", commit, f"{prefix}{source}/")
+    names = [line.rpartition("/")[2] for line in listed.decode().splitlines()]
+    chapters = sorted(n[:-3] for n in names if n.endswith(".py"))
+    if not chapters:
+        raise LegislationError(f"{source} has no chapter at {commit}")
+    return [chapter_entry(tree, commit, repo, realm, f"{realm}/{c}", source) for c in chapters]
+
+
+def chapter_entry(tree: Path, commit: str, repo: str, realm: str, chapter: str, folder: Optional[str] = None) -> dict:
+    """The entry of ``set`` for ``chapter``: where the bytes are at ``commit``, in ``folder`` (its source's own unless
+    given), and their checksum and size."""
+    name, folder = own_chapter_file(chapter, realm), folder or realm
+    data = bytes_at(tree, commit, folder, name)
     if not 0 < len(data) <= MAX_CHAPTER:
         raise LegislationError(
             f"{chapter} is {len(data)} bytes: a chapter is between 1 and {MAX_CHAPTER} bytes "
@@ -107,7 +123,7 @@ def chapter_entry(tree: Path, commit: str, repo: str, realm: str, chapter: str) 
     prefix = git(tree, "rev-parse", "--show-prefix").decode().strip()
     return {
         "chapter": chapter,
-        "url": RAW_URL.format(repo=repo, commit=commit, path=f"{prefix}{realm}/{name}"),
+        "url": RAW_URL.format(repo=repo, commit=commit, path=f"{prefix}{folder}/{name}"),
         "mirrors": [],
         "sha256": sha256(data).hexdigest(),
         "size": len(data),

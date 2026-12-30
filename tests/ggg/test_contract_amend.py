@@ -68,7 +68,7 @@ def test_an_amendment_re_spreads_a_contract_and_records_both_sides():
     assert first.after["ends_at"] == JAN_2026 + 180 * DAY and first.proposal == "" and first.at > 0
     assert (second.before["value"], second.after["value"]) == (50_000, 40_000) and third.after["split"] == []
     shown = ok("contract_get", "bob", contract=c)
-    assert shown["contract"]["value"] == 40_000
+    assert shown["contract"]["value"] == "40000"
     assert [a["id"] for a in shown["amendments"]] == [first.id, second.id, third.id] and shown["next"] is None
     paged = ok("contract_get", "bob", contract=c, count=2)
     assert [a["id"] for a in paged["amendments"]] == [first.id, second.id] and paged["next"] == 3

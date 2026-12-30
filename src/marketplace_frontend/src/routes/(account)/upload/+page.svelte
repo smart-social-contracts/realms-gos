@@ -3,10 +3,12 @@ import { _ } from "svelte-i18n";
 import { page } from "$app/stores";
 import { goto } from "$app/navigation";
 import Spinner from "$lib/components/Spinner.svelte";
+import DeveloperTerms from "$lib/components/DeveloperTerms.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
 import { uploadAndPublish } from "$lib/file-registry-client";
 import { marketplaceClient, type ItemKind } from "$lib/marketplace-client";
 import { checkPackage, type PackageProblem } from "$lib/packageCheck";
+import { icpToE8s } from "$lib/format";
 let step = 1;
 let kind: ItemKind = "ext";
 let id = "";
@@ -14,7 +16,7 @@ let realmType = "";
 let name = "";
 let description = "";
 let version = "0.1.0";
-let priceUsdCents = 0;
+let priceIcp = "";  // in ICP, as the listing pages show it; stored as price_e8s
 let icon = "";
 let categoriesStr = "other";
 let extLanguages = "en";
@@ -40,6 +42,7 @@ let uploadError = "";
 let listingHref = "";
 let manifestScreenshots = "";
 let packageProblem: PackageProblem | null = null;
+let termsAccepted = false;
 $: if (kind === "ext" && id.includes("/")) id = id.replace(/\//g, "_");
 // Svelte assigns spread keys with a DOM setter as properties, so "" would become false.
 const dirInputAttrs = { webkitdirectory: true, directory: true };
@@ -164,6 +167,11 @@ function totalBytes() {
 }
 async function startUpload() {
   if (!ns || pickedFiles.length === 0 || uploading) return;
+  const priceE8s = icpToE8s(priceIcp);
+  if (priceE8s === null) {  // before anything is uploaded
+    uploadError = $_('upload.price_invalid');
+    return;
+  }
   uploading = true;
   uploadError = "";
   uploadProgress = {};
@@ -176,7 +184,6 @@ async function startUpload() {
     await uploadAndPublish(registryCanisterId, ns, items, (p) => {
       uploadProgress = { ...uploadProgress, [p.path]: p };
     });
-    const priceE8s = BigInt(Math.max(0, Math.round(priceUsdCents / 100 * 1e8)));
     if (kind === "ext") {
       await marketplaceClient.createExtension({
         extension_id: id,
@@ -330,7 +337,7 @@ function reset() {
           {/if}
           <label>
             <span>{$_('upload.price')}</span>
-            <input type="number" min="0" step="50" bind:value={priceUsdCents} />
+            <input type="text" inputmode="decimal" placeholder="0" bind:value={priceIcp} />
           </label>
         </div>
 
@@ -385,9 +392,10 @@ function reset() {
           <p class="muted">{$_('upload.files_summary', { values: { count: pickedFiles.length, mb: (totalBytes() / 1024 / 1024).toFixed(2) } })}</p>
         {/if}
 
+        <DeveloperTerms bind:accepted={termsAccepted} />
         <div class="actions">
           <button class="btn ghost" on:click={() => (step = 1)}>{$_('upload.back')}</button>
-          <button class="btn primary" disabled={pickedFiles.length === 0 || uploading || packageProblem !== null} on:click={startUpload}>
+          <button class="btn primary" disabled={pickedFiles.length === 0 || uploading || packageProblem !== null || !termsAccepted} on:click={startUpload}>
             {$_('upload.upload_publish')}
           </button>
         </div>

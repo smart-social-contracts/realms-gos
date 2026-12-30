@@ -15,9 +15,10 @@
 // and the applicant's principal is that key's. The portal then runs its real sign-in path from that session.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { Actor, HttpAgent } from '@dfinity/agent';
-import { DelegationChain, Ed25519KeyIdentity } from '@dfinity/identity';
+import { Actor, HttpAgent } from '@icp-sdk/core/agent';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { needsRootKey } from '../standalone/fixtures/realm';
+import { setupLink, signIn as signInOn } from './portal';
 
 interface Alpha {
 	network_url: string;
@@ -32,9 +33,8 @@ interface Alpha {
 
 const A: Alpha = JSON.parse(readFileSync(process.env.ALPHA_JSON || '/tmp/e2e/alpha.json', 'utf8'));
 const INVITATION_CREDITS = 50;
-const SESSION_MS = 60 * 60 * 1000;
 const REQUEST_LINK = 'Request an invitation';
-const TALLY_FORM = /^https:\/\/tally\.so\//;
+const INVITATION_FORM = /^https:\/\/va87xmcmgum\.infomaniak\.site/;
 
 let shots = 0;
 async function snap(page: Page, label: string) {
@@ -50,7 +50,7 @@ interface Registry {
 	request_deployment: (manifest: string) => Promise<string>;
 }
 
-const registryIdl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) => {
+const registryIdl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) => {
 	const text = IDL.Variant({ Ok: IDL.Text, Err: IDL.Text });
 	const credits = IDL.Variant({ Ok: IDL.Record({ balance: IDL.Nat64 }), Err: IDL.Text });
 	return IDL.Service({
@@ -85,35 +85,7 @@ async function activationOf(user: Ed25519KeyIdentity): Promise<string> {
 /** The applicant story: one person, activated by the last of their tries. Fresh every run, as the registry keeps them. */
 const applicant = Ed25519KeyIdentity.generate();
 
-/** Stores the session in the page the way auth-client's IndexedDB storage keeps it. */
-const storeSession = ({ key, delegation }: { key: string; delegation: string }) =>
-	new Promise<void>((resolve, reject) => {
-		const open = indexedDB.open('auth-client-db', 1);
-		open.onupgradeneeded = () => open.result.createObjectStore('ic-keyval');
-		open.onerror = () => reject(open.error);
-		open.onsuccess = () => {
-			const tx = open.result.transaction('ic-keyval', 'readwrite');
-			tx.objectStore('ic-keyval').put(key, 'identity');
-			tx.objectStore('ic-keyval').put(delegation, 'delegation');
-			tx.oncomplete = () => resolve();
-			tx.onerror = () => reject(tx.error);
-		};
-	});
-
-/** Signs ``user`` in on the portal, as Internet Identity would: their key delegates to a session key. */
-async function signIn(page: Page, user: Ed25519KeyIdentity) {
-	const session = Ed25519KeyIdentity.generate();
-	const chain = await DelegationChain.create(
-		user,
-		session.getPublicKey(),
-		new Date(Date.now() + SESSION_MS)
-	);
-	await page.goto(A.portal_url);
-	await page.evaluate(storeSession, {
-		key: JSON.stringify(session.toJSON()),
-		delegation: JSON.stringify(chain.toJSON())
-	});
-}
+const signIn = (page: Page, user: Ed25519KeyIdentity) => signInOn(page, A.portal_url, user);
 
 /** The invitation gate of /deploy-gos, with ``code`` typed in and submitted. */
 async function submitCode(page: Page, code: string) {
@@ -129,18 +101,8 @@ test.beforeAll(async () => {
 	expect(await (await registryAs(other)).redeem_invitation_code(A.used_code)).toHaveProperty('Ok');
 });
 
-test('the landing page offers a signed-out visitor the Alpha request link', async ({ page }) => {
-	await page.goto(A.portal_url);
-	const notice = page.getByRole('complementary', { name: 'gos.earth is in Alpha' });
-	await expect(notice).toBeVisible({ timeout: 60_000 });
-	await expect(notice.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute(
-		'href',
-		TALLY_FORM
-	);
-	await snap(page, 'landing-alpha-notice');
-});
-
-test('/deploy-gos asks a signed-out visitor to sign in and says a code is required', async ({
+// The portal shows no Alpha bar on a local stack (environment-bars.js of gos-as-a-service).
+test('/deploy-gos asks a signed-out visitor to sign in, says a code is required and how to ask for one', async ({
 	page
 }) => {
 	await page.goto(`${A.portal_url}/deploy-gos`);
@@ -148,7 +110,7 @@ test('/deploy-gos asks a signed-out visitor to sign in and says a code is requir
 		timeout: 60_000
 	});
 	await expect(page.getByText(/invitation code is required/)).toBeVisible();
-	await expect(page.getByRole('complementary', { name: 'gos.earth is in Alpha' })).toBeVisible();
+	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', INVITATION_FORM);
 	await snap(page, 'deploy-signed-out');
 });
 
@@ -159,7 +121,7 @@ test('a signed-in applicant who is not activated meets the invitation gate', asy
 		timeout: 60_000
 	});
 	await expect(page.getByRole('button', { name: 'Submit Code' })).toBeVisible();
-	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', TALLY_FORM);
+	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', INVITATION_FORM);
 	expect(await activationOf(applicant)).toBe('not_activated');
 	await snap(page, 'invitation-gate');
 });
@@ -172,7 +134,7 @@ test('the dashboard of an applicant who is not activated asks for a code, not a 
 	await expect(page.getByRole('heading', { name: 'Enter your invitation code' })).toBeVisible({
 		timeout: 60_000
 	});
-	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', TALLY_FORM);
+	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', INVITATION_FORM);
 	await expect(page.getByRole('heading', { name: 'Redeem Voucher' })).toHaveCount(0);
 	await snap(page, 'dashboard-awaiting-invitation');
 });
@@ -304,9 +266,7 @@ test('the activated applicant launches a realm, which costs its price in credits
 	await snap(page, 'review');
 	await launch.click();
 	await page.waitForURL(/\/my-dashboard\/deployments\?job=/, { timeout: 120_000 });
-	await expect(page.getByRole('link', { name: /Visit Realm/ })).toBeVisible({
-		timeout: 20 * 60 * 1000
-	});
+	await expect(setupLink(page)).toBeVisible({ timeout: 20 * 60 * 1000 });
 	await snap(page, 'realm-live');
 	expect(await creditsOf(applicant), 'the realm took its price').toBe(INVITATION_CREDITS - price);
 });

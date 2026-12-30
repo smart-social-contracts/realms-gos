@@ -78,8 +78,8 @@ class Forbid(metaclass=Sealed):
     """A forbid: ``op`` is the GGG operation it forbids, ``expression`` the ``F`` tree that is true
     when the operation is forbidden (expressions.py), ``each`` the list the rule ranges over.
 
-    Forbids are never overridable, never removable and never change once written. The Cedar they
-    become, and their binding to a realm's settings and fact schema, is ``cedar.py``.
+    Forbids are never overridable, never removable and never change once written. Their binding to a
+    realm's settings and fact schema is ``binding.py``.
     """
 
     __slots__ = ("op", "expression", "each", "legislation")
@@ -109,6 +109,9 @@ class Forbid(metaclass=Sealed):
             object.__setattr__(self, name, value)
 
     def __setattr__(self, name, value):
+        raise LegislationError("a forbid never changes")
+
+    def __delattr__(self, name):
         raise LegislationError("a forbid never changes")
 
 

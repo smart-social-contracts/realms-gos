@@ -211,13 +211,26 @@
 			<div class="globe-stage">
 				<span class="globe-glow"></span>
 				<span class="globe-halo"></span>
-				<img
-					class="splash-mark"
-					src="/custom/logo.png"
-					alt=""
-					onload="this.closest('.globe-stage')?.classList.add('has-logo')"
-					onerror="this.remove()"
-				/>
+				<img class="splash-mark" src="/custom/logo.png" alt="" />
+				<script>
+					// The realm's logo takes the globe's place once it loads; a realm without one keeps the globe. Listeners,
+					// not onload/onerror attributes: the page's policy runs no inline handler.
+					(function () {
+						var mark = document.currentScript.previousElementSibling;
+						function shown() {
+							mark.closest('.globe-stage').classList.add('has-logo');
+						}
+						if (mark.complete) {
+							if (mark.naturalWidth) shown();
+							else mark.remove();
+						} else {
+							mark.addEventListener('load', shown);
+							mark.addEventListener('error', function () {
+								mark.remove();
+							});
+						}
+					})();
+				</script>
 				<svg class="globe-svg" viewBox="0 0 64 64" aria-hidden="true">
 					<defs>
 						<radialGradient id="app-splash-core" cx="34%" cy="28%" r="72%">

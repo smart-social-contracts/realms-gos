@@ -31,7 +31,7 @@ its manifest declares:
 
 - From the UI, `realm.read(...)` / `realm.run(...)` reach only these operations, as the user.
 - From the backend, `rpc(...)` reaches only these operations, as the user.
-- Cedar checks both conditions on every call: the operation is declared, and the user holds its
+- The permission check tests both conditions on every call: the operation is declared, and the user holds its
   permission (see [Authorization](../architecture/authorization.md)).
 
 So an extension can do less than its user, never more, and a reviewer reads one list to see what
@@ -64,7 +64,8 @@ combine several operations, or when you want logic the UI should not hold.
 
 | Operation | Governed | Does |
 |---|---|---|
-| `extension_install {extension, version}` | realm-wide | Fetches `ext/<id>/<version>/` from the registry, checks the [trust policy](../architecture/trust-and-registry.md), installs or upgrades. |
+| `extension_install {url, checksum}` | realm-wide, or the `department` named | Installs or upgrades from the https address of a package's list ([how](../architecture/trust-and-registry.md#one-way-to-install-an-address-and-a-checksum)). Returns `job`. |
+| `extension_install {extension, version}` | the same | Fetches `ext/<id>/<version>/` from the registry, checks the [trust policy](../architecture/trust-and-registry.md), installs or upgrades. |
 | `extension_set_access {extension, profiles, departments}` | realm-wide | Who gets it. At install: the manifest's `profiles` (default `member`). |
 | `sidebar_configure {extension, sidebar}` | realm-wide | Menu label, category, icon, order. |
 | `extension_uninstall {extension}` | realm-wide | Removes it. |
@@ -75,9 +76,10 @@ combine several operations, or when you want logic the UI should not hold.
 
 These pages describe the contract of the current backend (the one with the `read`/`run` API).
 
-The scaffolds (`realms new extension`, `npm create realms-extension`) and the first-party
-extensions in [realms-extensions](https://github.com/smart-social-contracts/realms-extensions) still
-follow the **previous** contract, the one released realms (up to v0.8.0-rc2) run. To move a package
+The scaffolds (`realms new extension`, `npm create @realmsgos/extension`) write the current contract.
+Up to realms-gos 0.8.2 and `@realmsgos/create-extension` 0.1.1 they wrote the **previous** one, the
+contract released realms up to v0.8.0-rc2 run, and so do some first-party extensions in
+[realms-extensions](https://github.com/smart-social-contracts/realms-extensions). To move a package
 to the current contract:
 
 | | Previous | Current |

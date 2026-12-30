@@ -201,18 +201,24 @@ from api.codices import (
     search_codices_page as search_codices_page_impl,
 )
 from api.admin import (
+    delete_listing as admin_delete_listing_impl,
     list_all_listings as admin_list_listings_impl,
+    list_listings_page as admin_list_listings_page_impl,
     list_users as admin_list_users_impl,
+    list_users_page as admin_list_users_page_impl,
     my_roles as my_roles_impl,
     set_listing_active as admin_set_listing_active_impl,
 )
 from api.approval import (
     admin_approve_namespace as admin_approve_namespace_impl,
     review_listing as review_listing_impl,
+    review_package as review_package_impl,
 )
 from api.config import (
     add_admin as add_admin_impl,
     add_reviewer as add_reviewer_impl,
+    add_reviewer_from_json as add_reviewer_from_json_impl,
+    caller_is_admin as caller_is_admin_impl,
     get_admins,
     get_billing_service_principal,
     get_casals_frontend_canister_id,
@@ -234,6 +240,11 @@ from api.developers import (
     set_developer_name_from_json as set_developer_name_from_json_impl,
     set_user_suspended as set_user_suspended_impl,
     transfer_listing as transfer_listing_impl,
+)
+from api.transfers import (
+    accept_listing_transfer as accept_listing_transfer_impl,
+    cancel_listing_transfer as cancel_listing_transfer_impl,
+    transfer_offers as transfer_offers_impl,
 )
 from api.extensions import (
     buy_extension as buy_extension_impl,
@@ -282,10 +293,19 @@ from api.version_http import (
 )
 from api.verification import (
     list_pending_audits as list_pending_audits_impl,
+    list_pending_audits_page as list_pending_audits_page_impl,
     request_audit as request_audit_impl,
     set_verification_status as set_verification_status_impl,
 )
-from core.models import backfill_principal_indexes, backfill_ranking_indexes
+from core.legal_texts import get_legal_text as get_legal_text_impl, init_legal_texts, set_legal_text
+from core.models import (
+    REINDEX_RETRY_SECONDS,
+    listing_indexes_ready as listing_indexes_ready_impl,
+    reindex_status,
+    reindex_step,
+    reindex_step_failed,
+    start_reindex,
+)
 from ic_python_db import Database
 from ic_python_logging import get_logger
 
@@ -297,6 +317,9 @@ from ic_python_logging import get_logger
 storage = StableBTreeMap[str, str](memory_id=1, max_key_size=400, max_value_size=8000)
 # No heap audit log: it makes every save slower, grows without bound and is lost on upgrade
 Database.init(db_storage=storage, audit_enabled=False)
+# The legal texts a controller set (core.legal_texts).
+legal_texts = StableBTreeMap[str, str](memory_id=2, max_key_size=32, max_value_size=60_000)
+init_legal_texts(legal_texts)
 
 logger = get_logger("marketplace_backend.main")
 
@@ -602,6 +625,12 @@ class PendingAudit(Record):
     updated_at: float64
 
 
+class PendingAuditPage(Record):
+    """One page of the reviewer queue; next_cursor is 0 once it is done."""
+    listings: Vec[PendingAudit]
+    next_cursor: nat64
+
+
 # ----- Admin -----------------------------------------------------------------
 
 class MyRolesRecord(Record):
@@ -642,6 +671,48 @@ class AdminUser(Record):
     extensions_count: nat64
     codices_count: nat64
     assistants_count: nat64
+
+
+class TransferOffer(Record):
+    """A listing its owner offered to another principal, until it is accepted or expires_at."""
+    item_kind: text
+    item_id: text
+    offered_by: text
+    offered_to: text
+    expires_at: float64
+    along: text  # the listings that change hands with it, as the offer named them ("codex:<id>, ext:<id>"), or ""
+
+
+class TransferOffers(Record):
+    to_me: Vec[TransferOffer]
+    by_me: Vec[TransferOffer]
+
+
+class AdminListingPage(Record):
+    """One page of every listing; next_cursor is 0 once it is done."""
+    listings: Vec[AdminListing]
+    next_cursor: nat64
+
+
+class MarketplaceUser(Record):
+    """An AdminUser without what they own: the admin page counts that from the listings."""
+    principal: text
+    display_name: text
+    is_admin: bool
+    is_reviewer: bool
+    is_suspended: bool
+    suspended_reason: text
+    has_license: bool
+    license_active: bool
+    license_expires_at: float64
+    license_payment_method: text
+    license_note: text
+
+
+class AdminUserPage(Record):
+    """One page of the marketplace's users; next_cursor is 0 once it is done."""
+    users: Vec[MarketplaceUser]
+    next_cursor: nat64
 
 
 # ----- Init arg --------------------------------------------------------------
@@ -790,11 +861,53 @@ def init_canister(arg: Opt[MarketplaceInitArg] = None) -> void:
     logger.info("Marketplace backend initialised")
 
 
+def _reindex_tick() -> void:
+    """One step of the reindex an upgrade started (core.models.start_reindex); the next one follows at once. A step
+    that raises is tried again after REINDEX_RETRY_SECONDS with half its rows, and a row that fails alone is skipped
+    (core.models.reindex_step_failed). A step that traps leaves no trace and sets no timer: resume_reindex goes on."""
+    try:
+        more = reindex_step(float(ic.time()))
+    except Exception as e:
+        logger.error(f"reindex step failed: {e}; trying again in {REINDEX_RETRY_SECONDS} s with fewer rows")
+        reindex_step_failed(str(e))
+        ic.set_timer(REINDEX_RETRY_SECONDS, _reindex_tick)
+        return
+    if more:
+        ic.set_timer(0, _reindex_tick)
+    else:
+        logger.info("reindex done")
+
+
 @post_upgrade
 def post_upgrade_canister() -> void:
-    backfill_principal_indexes()
-    backfill_ranking_indexes()
-    logger.info("Marketplace backend upgraded")
+    # The upgrade itself only records that a reindex is due: the timer runs it
+    # in steps, so an upgrade's work does not grow with the number of rows
+    start_reindex()
+    ic.set_timer(0, _reindex_tick)
+    logger.info("Marketplace backend upgraded; reindex started")
+
+
+@update
+def resume_reindex() -> GenericResult:
+    """Controller only. Go on with the reindex from where it stands, for one whose step trapped (out of instructions or
+    memory), which sets no timer. admin_status shows where it stands. A reindex that is still going gets a second
+    chain of steps, which changes nothing but its speed."""
+    try:
+        if not ic.is_controller(ic.caller()):
+            return {"Err": "Unauthorized: controller-only"}
+        if not reindex_status()["running"]:
+            return {"Ok": "no reindex is running"}
+        ic.set_timer(0, _reindex_tick)
+        return {"Ok": "resumed"}
+    except Exception as e:
+        return {"Err": str(e)}
+
+
+@query
+def listing_indexes_ready() -> bool:
+    """False while the reindex an upgrade started is still on the listings: the verified views then read the listings
+    themselves, so a ranking can leave out a verified listing and a page can be short with a non-zero cursor."""
+    return listing_indexes_ready_impl()
 
 
 # ===========================================================================
@@ -836,7 +949,8 @@ def get_marketplace_config() -> ConfigResult:
         cfg = get_config()["config"]
         return {"Ok": ConfigRecord(
             file_registry_canister_id=cfg["file_registry_canister_id"],
-            billing_service_principal=cfg["billing_service_principal"],
+            # Who the billing relay is: an admin's answer only
+            billing_service_principal=cfg["billing_service_principal"] if caller_is_admin_impl() else "",
             license_price_usd_cents=int(cfg["license_price_usd_cents"]),
             license_duration_seconds=int(cfg["license_duration_seconds"]),
         )}
@@ -880,9 +994,10 @@ def set_casals_frontend_canister_id(canister_id: text) -> GenericResult:
 
 @query
 def list_reviewers() -> Vec[text]:
-    """Principals allowed to decide on submissions (issue #267)."""
+    """Principals allowed to decide on submissions (issue #267). Admins only: anyone else gets an empty list
+    (get_my_roles says what the caller itself is)."""
     try:
-        return get_reviewers()
+        return get_reviewers() if caller_is_admin_impl() else []
     except Exception as e:
         logger.error(f"list_reviewers: {e}")
         return []
@@ -909,9 +1024,10 @@ def remove_reviewer(principal: text) -> GenericResult:
 @query
 def list_admins() -> Vec[text]:
     """Principals who may use the marketplace Admin section (controllers are
-    admins without being listed)."""
+    admins without being listed). Admins only: anyone else gets an empty list
+    (get_my_roles says what the caller itself is)."""
     try:
-        return get_admins()
+        return get_admins() if caller_is_admin_impl() else []
     except Exception as e:
         logger.error(f"list_admins: {e}")
         return []
@@ -951,38 +1067,56 @@ def get_my_roles() -> MyRolesRecord:
         return MyRolesRecord(is_controller=False, is_admin=False, is_reviewer=False)
 
 
+def _admin_listing_record(r: dict) -> "AdminListing":
+    return AdminListing(
+        item_kind=r["item_kind"],
+        item_id=r["item_id"],
+        name=r["name"],
+        developer=r["developer"],
+        developer_name=r["developer_name"],
+        version=r["version"],
+        verification_status=r["verification_status"],
+        verification_notes=r["verification_notes"],
+        is_active=bool(r["is_active"]),
+        installs=int(r["installs"]),
+        likes=int(r["likes"]),
+        file_registry_namespace=r["file_registry_namespace"],
+        created_at=float(r["created_at"]),
+        updated_at=float(r["updated_at"]),
+    )
+
+
 @query
 def admin_list_listings() -> Vec[AdminListing]:
-    """Every listing of every kind and developer, delisted ones included.
-    Empty for non-admins."""
+    """The first page of each kind of listing, delisted ones included (see
+    admin_list_listings_page, which lists every one). Empty for non-admins."""
     try:
-        return [
-            AdminListing(
-                item_kind=r["item_kind"],
-                item_id=r["item_id"],
-                name=r["name"],
-                developer=r["developer"],
-                developer_name=r["developer_name"],
-                version=r["version"],
-                verification_status=r["verification_status"],
-                verification_notes=r["verification_notes"],
-                is_active=bool(r["is_active"]),
-                installs=int(r["installs"]),
-                likes=int(r["likes"]),
-                file_registry_namespace=r["file_registry_namespace"],
-                created_at=float(r["created_at"]),
-                updated_at=float(r["updated_at"]),
-            )
-            for r in admin_list_listings_impl()
-        ]
+        return [_admin_listing_record(r) for r in admin_list_listings_impl()]
     except Exception as e:
         logger.error(f"admin_list_listings: {e}")
         return []
 
 
+@query
+def admin_list_listings_page(cursor: nat64, count: nat64) -> AdminListingPage:
+    """Every listing of every kind and developer, delisted ones included, a
+    page at a time: start with cursor 0 and pass next_cursor back until it is
+    0. A page can be short while next_cursor is not 0. Empty for non-admins."""
+    try:
+        r = admin_list_listings_page_impl(int(cursor), int(count))
+        return AdminListingPage(
+            listings=[_admin_listing_record(x) for x in r["listings"]],
+            next_cursor=int(r["next_cursor"]),
+        )
+    except Exception as e:
+        logger.error(f"admin_list_listings_page: {e}")
+        return AdminListingPage(listings=[], next_cursor=0)
+
+
 @update
 def admin_set_listing_active(item_kind: text, item_id: text, active: bool) -> GenericResult:
-    """Delist or relist any listing. Admin only."""
+    """Delist or relist any listing. Admin only. A listing an admin delisted stays down until an admin relists it: its
+    owner's update does not list it again."""
     try:
         r = admin_set_listing_active_impl(item_kind, item_id, bool(active))
         return {"Ok": r["action"]} if r["success"] else {"Err": r["error"]}
@@ -990,24 +1124,43 @@ def admin_set_listing_active(item_kind: text, item_id: text, active: bool) -> Ge
         return {"Err": str(e)}
 
 
+@update
+def admin_delete_listing(item_kind: text, item_id: text) -> GenericResult:
+    """Delete any listing for good. Admin only. Its id is not used again; the likes and purchases recorded for it
+    stay."""
+    try:
+        r = admin_delete_listing_impl(item_kind, item_id)
+        return {"Ok": r["action"]} if r["success"] else {"Err": r["error"]}
+    except Exception as e:
+        return {"Err": str(e)}
+
+
+def _user_fields(u: dict) -> dict:
+    return dict(
+        principal=u["principal"],
+        display_name=u["display_name"],
+        is_admin=bool(u["is_admin"]),
+        is_reviewer=bool(u["is_reviewer"]),
+        is_suspended=bool(u["is_suspended"]),
+        suspended_reason=u["suspended_reason"],
+        has_license=bool(u["has_license"]),
+        license_active=bool(u["license_active"]),
+        license_expires_at=float(u["license_expires_at"]),
+        license_payment_method=u["license_payment_method"],
+        license_note=u["license_note"],
+    )
+
+
 @query
 def admin_list_users() -> Vec[AdminUser]:
-    """Every principal the marketplace knows, with roles, license and
-    suspension state. Empty for non-admins."""
+    """The first page of the marketplace's users, with roles, license and
+    suspension state, and the owners of the listings admin_list_listings
+    returns, with what those listings count (see admin_list_users_page and
+    admin_list_listings_page, which list every one). Empty for non-admins."""
     try:
         return [
             AdminUser(
-                principal=u["principal"],
-                display_name=u["display_name"],
-                is_admin=bool(u["is_admin"]),
-                is_reviewer=bool(u["is_reviewer"]),
-                is_suspended=bool(u["is_suspended"]),
-                suspended_reason=u["suspended_reason"],
-                has_license=bool(u["has_license"]),
-                license_active=bool(u["license_active"]),
-                license_expires_at=float(u["license_expires_at"]),
-                license_payment_method=u["license_payment_method"],
-                license_note=u["license_note"],
+                **_user_fields(u),
                 extensions_count=int(u["extensions_count"]),
                 codices_count=int(u["codices_count"]),
                 assistants_count=int(u["assistants_count"]),
@@ -1017,6 +1170,24 @@ def admin_list_users() -> Vec[AdminUser]:
     except Exception as e:
         logger.error(f"admin_list_users: {e}")
         return []
+
+
+@query
+def admin_list_users_page(cursor: nat64, count: nat64) -> AdminUserPage:
+    """Licence holders, named or suspended principals, admins and reviewers,
+    each once, a page at a time: start with cursor 0 and pass next_cursor
+    back until it is 0. A page can be short while next_cursor is not 0. The
+    owners of listings who are none of these, and what everyone owns, are in
+    admin_list_listings_page. Empty for non-admins."""
+    try:
+        r = admin_list_users_page_impl(int(cursor), int(count))
+        return AdminUserPage(
+            users=[MarketplaceUser(**_user_fields(u)) for u in r["users"]],
+            next_cursor=int(r["next_cursor"]),
+        )
+    except Exception as e:
+        logger.error(f"admin_list_users_page: {e}")
+        return AdminUserPage(users=[], next_cursor=0)
 
 
 @update
@@ -1030,9 +1201,29 @@ def admin_set_user_suspended(principal: text, suspended: bool, reason: text) -> 
 
 
 @update
+def review_package(
+    item_kind: text, item_id: text, version: text, digest: text, approve: bool, notes: text
+) -> Async[text]:
+    """Approve or reject ``version`` of a listing's package, stamping the decision on the marketplace's file registry
+    for the namespace of that version, so realms can see it. An approval names the package digest the reviewer saw
+    (sha256:<hex>), which the registry checks against the files it holds. Nobody reviews a listing of their own.
+    Returns the result as a JSON string."""
+    try:
+        result = yield from review_package_impl(
+            caller=str(ic.caller()), item_kind=item_kind, item_id=item_id, version=version, digest=digest,
+            approve=approve, notes=notes,
+        )
+        return json.dumps(result)
+    except Exception as e:
+        logger.error(f"review_package: {e}")
+        return json.dumps({"success": False, "error": str(e)})
+
+
+@update
 def review_listing(item_kind: text, item_id: text, approve: bool, notes: text) -> Async[text]:
-    """Approve or reject a submission, stamping the decision onto the file
-    registry so realms can see it. Returns the result as a JSON string."""
+    """Reject the version on offer of a submission, stamping the decision onto the file registry. An approval is
+    refused here: it names the version and the package digest the reviewer saw (review_package). Returns the result as
+    a JSON string."""
     try:
         result = yield from review_listing_impl(
             caller=str(ic.caller()),
@@ -1076,12 +1267,13 @@ def prepare_upload(item_kind: text, item_id: text, version: text) -> Async[text]
 
 
 @update
-def admin_approve_namespace(namespace: text, notes: text) -> Async[text]:
+def admin_approve_namespace(namespace: text, digest: text, notes: text) -> Async[text]:
     """Controller-only migration tool: approve a registry namespace that has no
-    listing, attributing the approval to this canister."""
+    listing, attributing the approval to this canister. ``digest`` is the
+    package digest the controller checked; the registry refuses another."""
     try:
         result = yield from admin_approve_namespace_impl(
-            namespace=namespace, notes=notes
+            namespace=namespace, digest=digest, notes=notes
         )
         return json.dumps(result)
     except Exception as e:
@@ -1091,8 +1283,10 @@ def admin_approve_namespace(namespace: text, notes: text) -> Async[text]:
 
 @query
 def get_billing_service_principal_q() -> text:
+    """The billing relay's principal for an admin (controllers count as admins), as get_marketplace_config and status
+    give it; "" to anyone else."""
     try:
-        return get_billing_service_principal()
+        return get_billing_service_principal() if caller_is_admin_impl() else ""
     except Exception:
         return ""
 
@@ -1122,6 +1316,56 @@ def set_license_pricing(usd_cents: nat64, duration_seconds: nat64) -> GenericRes
         return {"Ok": "updated"} if r["success"] else {"Err": r["error"]}
     except Exception as e:
         return {"Err": str(e)}
+
+
+# ===========================================================================
+# Legal texts
+# ===========================================================================
+
+
+def _set_legal_text(doc: str, value: str) -> str:
+    try:
+        if not ic.is_controller(ic.caller()):
+            return json.dumps({"success": False, "error": "Unauthorized: controller-only"})
+        stored = set_legal_text(doc, value, int(ic.time() // 1_000_000_000))
+        logger.info(f"Legal text {doc}: {stored['sha256']}")
+        return json.dumps({"success": True, **stored})
+    except Exception as e:
+        return json.dumps({"success": False, "error": str(e)})
+
+
+@update
+def set_terms(value: text) -> text:
+    """Controller only. The Terms of Use from now on, as plain text and not as JSON (core/legal_texts.py)."""
+    return _set_legal_text("terms", value)
+
+
+@update
+def set_privacy(value: text) -> text:
+    """Controller only. The Privacy Policy from now on, as plain text and not as JSON (core/legal_texts.py)."""
+    return _set_legal_text("privacy", value)
+
+
+@update
+def set_developer_terms(value: text) -> text:
+    """Controller only. What people accept before they ask for a license or publish, from now on (core/legal_texts.py)."""
+    return _set_legal_text("developer", value)
+
+
+@update
+def set_join_screen(value: text) -> text:
+    """Controller only. What people accept before they join a realm that has no join screen of its own (core/legal_texts.py)."""
+    return _set_legal_text("join", value)
+
+
+@query
+def get_legal_text(args: text) -> text:
+    """Public. A legal text: ``{"doc": "terms" | "privacy" | "developer" | "join"}``.
+    Returns: {"success": bool, "doc", "text", "blocks", "changes": [{"set_at", "sha256"}]} (core/legal_texts.py)."""
+    try:
+        return json.dumps({"success": True, **get_legal_text_impl(**json.loads(args))})
+    except Exception as e:
+        return json.dumps({"success": False, "error": str(e)})
 
 
 # ===========================================================================
@@ -1530,24 +1774,27 @@ def buy_assistant(assistant_id: text) -> GenericResult:
 def has_purchased_extension(realm: text, extension_id: text) -> bool:
     try:
         return bool(has_purchased_extension_impl(realm, extension_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_purchased_extension: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
 def has_purchased_codex(realm: text, codex_id: text) -> bool:
     try:
         return bool(has_purchased_codex_impl(realm, codex_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_purchased_codex: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
 def has_purchased_assistant(realm: text, assistant_id: text) -> bool:
     try:
         return bool(has_purchased_assistant_impl(realm, assistant_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_purchased_assistant: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
@@ -1598,8 +1845,9 @@ def unlike_item(item_kind: text, item_id: text) -> GenericResult:
 def has_liked(principal: text, item_kind: text, item_id: text) -> bool:
     try:
         return bool(has_liked_impl(principal, item_kind, item_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_liked: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
@@ -1696,9 +1944,17 @@ def top_assistants_by_likes(n: nat64, verified_only: bool) -> Vec[AssistantListi
 
 @query
 def check_license(principal: text) -> LicenseResult:
+    """Whether ``principal`` holds an active developer licence, and until when. The licence's payment (its id, amount
+    and method) and its note are in the answer for the principal itself and for an admin only; anyone else's answer has
+    them empty."""
     try:
         r = check_license_impl(principal)
-        return {"Ok": _license_record(r["license"])} if r["success"] else {"Err": r["error"]}
+        if not r["success"]:
+            return {"Err": r["error"]}
+        lic = r["license"]
+        if str(ic.caller()) != principal and not caller_is_admin_impl():
+            lic = {**lic, "last_payment_id": "", "last_payment_amount_usd_cents": 0, "payment_method": "", "note": ""}
+        return {"Ok": _license_record(lic)}
     except Exception as e:
         return {"Err": str(e)}
 
@@ -1740,11 +1996,24 @@ def grant_manual_license(principal: text, duration_seconds: nat64, note: text) -
 
 
 @update
+def admin_add_reviewer(args: text) -> text:
+    """Appoint a reviewer, from a JSON argument {"principal"}, so a Casals sheet config row can do it through the
+    conductor. A reviewer seat, without a developer licence: the key that reviews is not the one that publishes.
+    Admin only."""
+    try:
+        return json.dumps(add_reviewer_from_json_impl(args))
+    except Exception as e:
+        return json.dumps({"success": False, "error": str(e)})
+
+
+@update
 def admin_grant_publisher(args: text) -> text:
     """License (and optionally appoint as reviewer) a principal, from a JSON
     argument, so a Casals sheet config row can do it through the conductor
     (the controller; a human is not). Args (JSON): {"principal",
-    "duration_seconds", "note", "reviewer"}. Controller only."""
+    "duration_seconds", "note", "reviewer"}. Admin only, controllers included:
+    whoever add_admin makes an admin can grant licences; a reviewer seat
+    ("reviewer": true) only a controller grants."""
     try:
         return json.dumps(grant_publisher_from_json_impl(args))
     except Exception as e:
@@ -1763,22 +2032,77 @@ def admin_set_developer_name(args: text) -> text:
 
 
 @update
-def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> GenericResult:
+def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> Async[GenericResult]:
     """Hand a listing (item_kind ext | codex | assistant) to another principal.
-    Current owner or an admin only; version and review state are kept."""
+    An admin's call does it at once ("transferred"). The owner's call offers it
+    ("offered"): it changes hands when the principal accepts it
+    (accept_listing_transfer) with a developer licence of its own. A suspended
+    owner offers nothing. Version and review state are kept. The owner's
+    other listings in the same registry folder (the listing of the other kind
+    with the same id, and every one whose id starts with the same part) go
+    along: the answer names them ("transferred with <kind>:<id>", "offered with
+    <kind>:<id>, ..."), an offer keeps them, and its acceptance is refused if
+    they are not the same by then."""
     try:
-        r = transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
+        r = yield from transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
+        if not r["success"]:
+            return {"Err": r["error"]}
+        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")
+                + (f" with {r['along']}" if r.get("along") else "")
+                + (f" and {', '.join(r['also'])}" if r.get("also") else "")}
+    except Exception as e:
+        return {"Err": str(e)}
+
+
+@update
+def accept_listing_transfer(item_kind: text, item_id: text) -> Async[GenericResult]:
+    """Take over a listing offered to the caller: while the offer holds (30 days, and the listing still its offerer's),
+    with an active developer licence, and not suspended."""
+    try:
+        r = yield from accept_listing_transfer_impl(str(ic.caller()), item_kind, item_id)
+        if not r["success"]:
+            return {"Err": r["error"]}
+        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")
+                + (f" and {', '.join(r['also'])}" if r.get("also") else "")}
+    except Exception as e:
+        return {"Err": str(e)}
+
+
+@update
+def cancel_listing_transfer(item_kind: text, item_id: text) -> GenericResult:
+    """Withdraw an offer of a listing (its owner, or an admin), or decline it (whoever it is offered to)."""
+    try:
+        r = cancel_listing_transfer_impl(str(ic.caller()), item_kind, item_id)
         return {"Ok": r["action"]} if r["success"] else {"Err": r["error"]}
     except Exception as e:
         return {"Err": str(e)}
 
 
 @query
-def admin_status() -> text:
-    """{"reviewers": [...], "admins": [...], "licensed": [...], "names": [...]}
-    as JSON, for a sheet's `converged_when`."""
+def get_my_transfer_offers() -> TransferOffers:
+    """The offers of listings that still hold to the caller (to_me) and those the caller made (by_me)."""
     try:
-        return json.dumps(publishing_status_impl())
+        r = transfer_offers_impl(str(ic.caller()))
+        return TransferOffers(
+            to_me=[TransferOffer(**o) for o in r["to_me"]],
+            by_me=[TransferOffer(**o) for o in r["by_me"]],
+        )
+    except Exception as e:
+        logger.error(f"get_my_transfer_offers: {e}")
+        return TransferOffers(to_me=[], by_me=[])
+
+
+@query
+def admin_status() -> text:
+    """{"reviewers": [...], "admins": [...], "licensed": [...], "names": [...], "reindex": {...}}
+    as JSON, for a sheet's `converged_when` (the conductor, a controller, asks) and the admin page: who may publish,
+    review and administer, and where the reindex an upgrade started stands (core.models.reindex_status). Admins only."""
+    try:
+        if not caller_is_admin_impl():
+            return json.dumps({"error": "Unauthorized: admins only"})
+        status = publishing_status_impl()
+        status["reindex"] = reindex_status()
+        return json.dumps(status)
     except Exception as e:
         return json.dumps({"error": str(e)})
 
@@ -1818,23 +2142,42 @@ def set_verification_status(item_kind: text, item_id: text, status: text, notes:
         return {"Err": str(e)}
 
 
+def _pending_record(r: dict) -> "PendingAudit":
+    return PendingAudit(
+        item_kind=r["item_kind"],
+        item_id=r["item_id"],
+        name=r["name"],
+        developer=r["developer"],
+        version=r["version"],
+        updated_at=float(r["updated_at"]),
+    )
+
+
 @query
 def list_pending_audits() -> Vec[PendingAudit]:
+    """The first page of the reviewer queue for each kind (see
+    list_pending_audits_page, which lists all of it). Empty for non-reviewers."""
     try:
-        return [
-            PendingAudit(
-                item_kind=r["item_kind"],
-                item_id=r["item_id"],
-                name=r["name"],
-                developer=r["developer"],
-                version=r["version"],
-                updated_at=float(r["updated_at"]),
-            )
-            for r in list_pending_audits_impl()
-        ]
+        return [_pending_record(r) for r in list_pending_audits_impl()]
     except Exception as e:
         logger.error(f"list_pending_audits: {e}")
         return []
+
+
+@query
+def list_pending_audits_page(cursor: nat64, count: nat64) -> PendingAuditPage:
+    """The reviewer queue, a page at a time: start with cursor 0 and pass
+    next_cursor back until it is 0. A page can be short while next_cursor is
+    not 0. Empty for non-reviewers."""
+    try:
+        r = list_pending_audits_page_impl(int(cursor), int(count))
+        return PendingAuditPage(
+            listings=[_pending_record(x) for x in r["listings"]],
+            next_cursor=int(r["next_cursor"]),
+        )
+    except Exception as e:
+        logger.error(f"list_pending_audits_page: {e}")
+        return PendingAuditPage(listings=[], next_cursor=0)
 
 
 @query

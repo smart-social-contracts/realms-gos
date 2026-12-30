@@ -39,12 +39,12 @@ The target directory must not exist or must be empty.
 
 - `manifest.json` with `runtime: "sandboxed"` and bridge capabilities
 - `frontend/` — Svelte 5 + Vite app using `@realmsgos/extension-bridge` and `@realmsgos/extension-ui` from npm
-- `backend/entry.py` — minimal Python stub with a `greet` example
+- `backend/entry.py` — a `greet(name="")` example; `"backend": true` in the manifest installs it
 
 After scaffolding:
 
 ```bash
-cd my-extension/frontend
+cd my-extension
 npm install
 npm run build
 ```

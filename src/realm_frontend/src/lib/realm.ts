@@ -8,8 +8,8 @@
  * ``quarter.read`` / ``quarter.run`` call the active quarter instead (see setActiveQuarter);
  * ``on(actor)`` calls the realm canister behind any other actor (e.g. a join target).
  */
-import { Actor, pollForResponse, requestIdOf } from '@dfinity/agent';
-import { IDL } from '@dfinity/candid';
+import { Actor, pollForResponse, UnexpectedV4StatusErrorCode } from '@icp-sdk/core/agent';
+import { IDL } from '@icp-sdk/core/candid';
 // @ts-expect-error canisters.js has no type declarations
 import { backend, quarterBackend } from '$lib/canisters';
 import { noteIfSent } from '$lib/stores/approvalSent';
@@ -19,17 +19,19 @@ export type Reply = { ok: true; [key: string]: any } | { ok: false; error: strin
 /** A refusal from the realm, thrown by ``must``. */
 export class RealmError extends Error {}
 
-const STILL_PROCESSING = 'Call was returned undefined';
+/** What a v4 call's certificate says while the IC still works on it. */
+const IN_PROGRESS = new Set(['received', 'processing']);
 
 /**
  * The reply of an update call the agent gave up on. A boundary node can answer a long call (an extension install
- * copying its bundle) with a certificate that still says "processing"; @dfinity/agent 3.4 only polls after a 202
- * and reports "Call was returned undefined" instead. Poll for the reply as it would.
+ * copying its bundle) with a certificate that still says "processing". @icp-sdk/core 6 polls only when the
+ * certificate holds no status at all; for this one it throws ``UnexpectedV4StatusErrorCode``, which carries the
+ * request id. Poll for the reply as it would.
  */
 export async function stillProcessing(actor: any, error: any): Promise<string> {
-	const details = error?.cause?.code?.callContext?.httpDetails?.requestDetails;
-	if (!details || !String(error?.message ?? '').includes(STILL_PROCESSING)) throw error;
-	const { reply } = await pollForResponse(Actor.agentOf(actor) as never, Actor.canisterIdOf(actor), requestIdOf(details));
+	const code = error?.cause?.code;
+	if (!(code instanceof UnexpectedV4StatusErrorCode) || !IN_PROGRESS.has(code.status)) throw error;
+	const { reply } = await pollForResponse(Actor.agentOf(actor) as never, Actor.canisterIdOf(actor), code.requestId);
 	return IDL.decode([IDL.Text], reply)[0] as string;
 }
 

@@ -16,7 +16,7 @@ def _create(**overrides):
         icon="🗳️",
         categories="public_services",
         screenshots="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="ext/voting/0.1.0",
         download_url="",
     )
@@ -58,7 +58,7 @@ def test_update_requires_owner(as_caller):
         icon="",
         categories="other",
         screenshots="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="ext/voting/0.2.0",
     )
     assert r["success"] is False

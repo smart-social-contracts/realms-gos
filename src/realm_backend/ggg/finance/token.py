@@ -10,3 +10,6 @@ class Token(Row):
     indexer = String(default="")
     decimals = Integer(default=8)
     fee = Integer(default=0)
+    # GGG 0.3.1: the decimals legislation counts the token in, at most ``decimals``. None, as every token registered
+    # before 0.8.3 has it, is 2, the cent, which legislation rounded to before (api.treasury.rounding_of).
+    rounding = Integer(default=None)

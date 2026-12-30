@@ -2,26 +2,8 @@
 	import { realmName } from '$lib/stores/realmInfo';
 	import { pageTitle } from '$lib/utils/page-title';
 	import { onMount } from 'svelte';
-	import {
-		Table,
-		TableBody,
-		TableBodyCell,
-		TableBodyRow,
-		TableHead,
-		TableHeadCell,
-		Button,
-		Card,
-		Heading,
-		Input,
-		Checkbox,
-		Dropdown,
-		Tooltip
-	} from 'flowbite-svelte';
-	import {
-		ArrowUpRightFromSquareOutline,
-		CalendarMonthOutline,
-		ChevronDownOutline
-	} from 'flowbite-svelte-icons';
+	import { Button, Card, Heading, Input, Checkbox, Dropdown } from 'flowbite-svelte';
+	import { ArrowUpRightFromSquareOutline, ChevronDownOutline } from 'flowbite-svelte-icons';
 	import { must, read } from '$lib/realm';
 	import Traffic from '../../utils/dashboard/Traffic.svelte';
 	import Map from '../../utils/widgets/Map.svelte';
@@ -33,8 +15,6 @@
 	let error = '';
 	let loading = true;
 	let geometry = null;
-
-	const headers = ['Title', 'Code', 'Deadline', 'Status'];
 
 	function parseTimestamp(timestamp) {
 		if (!timestamp) return null;

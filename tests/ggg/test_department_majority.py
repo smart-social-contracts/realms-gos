@@ -247,3 +247,39 @@ def test_a_policy_may_count_the_votes_cast_and_is_otherwise_m_of_n():
     ok("department_set_policy", "ctl", department="Civil Registry", m=1, n=3, quorum=10 * PERCENT, threshold_of="cast")
     assert Department["Civil Registry"].policy["threshold_of"] == "cast"
     assert ok("department_get", "ctl", department="Civil Registry")["department"]["policy"]["threshold_of"] == "cast"
+
+
+# ---- a policy that counts the votes cast is never one person deciding
+
+
+def launched(policy):
+    """The realm after its launch, its root deciding under ``policy``."""
+    from ggg import Realm
+
+    world.build()
+    Realm["1"].status = "alpha"
+    Department["Administration"].policy = policy
+
+
+def test_a_root_that_counts_the_votes_cast_puts_each_call_to_a_vote_even_at_1_of_1_without_a_quorum():
+    launched({"m": 1, "n": 1, "quorum": 0, "veto": [], "threshold_of": "cast"})
+    assert not op.direct(Department["Administration"])
+    out = ok("governance_update", "ctl", voting_window=3600)
+    assert out["requires_vote"] and Proposal[out["proposal"]].department.id == "Administration"
+
+
+def test_a_root_with_an_explicit_1_of_1_decides_alone_as_decided():
+    launched({"m": 1, "n": 1, "quorum": 0, "veto": []})
+    assert op.direct(Department["Administration"])
+    out = ok("governance_update", "ctl", voting_window=3600)
+    assert not out.get("requires_vote")
+
+
+def test_a_department_of_one_seat_that_counts_the_votes_cast_puts_its_calls_to_a_vote():
+    depts = world.build()
+    depts["Civil Registry"].policy = {"m": 1, "n": 1, "quorum": 0, "veto": [], "threshold_of": "cast"}
+    assert not op.direct(depts["Civil Registry"])
+    out = ok("position_create", "ctl", department="Civil Registry", position="civil-registry.archivist")
+    assert out["requires_vote"] and Proposal[out["proposal"]].department.id == "Civil Registry"
+    depts["Civil Registry"].policy = {"m": 1, "n": 1, "quorum": 0, "veto": []}
+    assert op.direct(depts["Civil Registry"])

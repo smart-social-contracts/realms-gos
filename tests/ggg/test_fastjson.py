@@ -64,7 +64,7 @@ def test_loads_gives_each_object_to_the_pairs_hook_as_cpython_does():
         fastjson.loads(text, object_pairs_hook=refuses)
 
 
-@pytest.mark.parametrize("keyword", ["object_hook", "parse_float", "parse_int", "parse_constant", "strict", "cls"])
+@pytest.mark.parametrize("keyword", ["object_hook", "parse_int", "cls", "object_pairs", "lenient"])
 def test_loads_refuses_a_keyword_it_does_not_honour(keyword):
     """Dropping it, as the stub did, would let a caller work in the tests and differ in the canister."""
     with pytest.raises(TypeError, match=keyword):
@@ -90,6 +90,78 @@ def test_loads_refuses_what_is_not_json_as_cpython_does(text):
         fastjson.loads(text)
     assert str(fast.value) == str(stub.value) and fast.value.pos == stub.value.pos
     assert (fast.value.lineno, fast.value.colno) == (stub.value.lineno, stub.value.colno)
+
+
+STRICT_TEXTS = ['{"a": 1} tail', '{"a": 1}{"b": 2}', '[1] ]', '{"a": "line\nbreak"}', '["tab\tin"]', ' {"a": 1} \n\t',
+                '{"a": [1.5, -0.0, 1e300]}', '"\u0001"', '{"a": "\\u0001"}']
+
+
+@pytest.mark.parametrize("text", STRICT_TEXTS)
+def test_strict_reads_as_cpython_reads(text):
+    """``strict``: no control character in a string, nothing but white space after the first value."""
+    try:
+        expected = json.loads(text, strict=True)
+    except json.JSONDecodeError as e:
+        with pytest.raises(json.JSONDecodeError) as fast:  # the C scanner's; core.fastjson's own in the canister
+            fastjson.loads(text, strict=True)
+        assert (str(fast.value), fast.value.pos) == (str(e), e.pos)
+        return
+    assert fastjson.loads(text, strict=True) == expected
+
+
+@pytest.mark.parametrize("text", ['{"a": NaN}', '[Infinity, -Infinity]', '{"a": 1.5, "b": 2e3, "c": 7}', '[1e400]'])
+def test_parse_constant_and_parse_float_read_as_cpythons(text):
+    def constant(name):
+        return f"<{name}>"
+
+    def decimal(lexeme):
+        return f"({lexeme})"
+
+    for keywords in ({"parse_constant": constant}, {"parse_float": decimal}, {"parse_constant": constant,
+                                                                              "parse_float": decimal}):
+        assert repr(fastjson.loads(text, **keywords)) == repr(json.loads(text, **keywords))  # NaN is no NaN's equal
+
+
+def test_a_refusal_from_parse_constant_or_parse_float_reaches_the_caller():
+    def refuse(value):
+        raise LookupError(value)
+
+    for keywords, text in (({"parse_constant": refuse}, "[NaN]"), ({"parse_float": refuse}, "[1.5]")):
+        with pytest.raises(LookupError):
+            fastjson.loads(text, **keywords)
+
+
+def test_without_the_keywords_loads_reads_as_the_stub_did():
+    """Stored rows were written and read by the stub: its readings stay the default."""
+    assert fastjson.loads('{"a": 1} tail') == {"a": 1}
+    assert fastjson.loads('{"a": "x\ny"}') == {"a": "x\ny"}
+    value = fastjson.loads('[NaN, Infinity, 1e400, 1.5]')
+    assert value[0] != value[0] and value[1:] == [float("inf"), float("inf"), 1.5]
+
+
+def test_every_keyword_the_realm_passes_to_json_is_one_the_canisters_json_takes():
+    """The canister's json.loads and json.dumps are core.fastjson's, which refuse a keyword they do not honour: one that
+    CPython's json takes works in the tests and fails every call in the canister."""
+    import ast
+    import inspect
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "src" / "realm_backend"
+    takes = {name: inspect.signature(getattr(fastjson, name)) for name in ("loads", "dumps")}
+    wrong = []
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(), str(path))):
+            func = node.func if isinstance(node, ast.Call) else None
+            if not (isinstance(func, ast.Attribute) and func.attr in takes and isinstance(func.value, ast.Name)
+                    and func.value.id == "json"):
+                continue
+            params = takes[func.attr].parameters
+            positional = [p for p in params.values() if p.kind == p.POSITIONAL_OR_KEYWORD]
+            if len(node.args) > len(positional):
+                wrong.append(f"{path.relative_to(root)}:{node.lineno} json.{func.attr} with {len(node.args)} arguments")
+            wrong += [f"{path.relative_to(root)}:{node.lineno} json.{func.attr}({kw.arg}=)" for kw in node.keywords
+                      if kw.arg is not None and kw.arg not in params]
+    assert wrong == []
 
 
 def test_loads_wants_a_text():

@@ -7,6 +7,7 @@
 // (federal) vote, treasury transaction.
 import { expect, test, type Page } from '@playwright/test';
 import { extensionVersion, openExtension } from './fixtures/extension';
+import { expectDone } from './fixtures/ops';
 import {
 	founderIdentity,
 	loadRealm,
@@ -16,7 +17,7 @@ import {
 	type StandaloneRealm
 } from './fixtures/realm';
 import { balanceOf, mint } from './fixtures/ledger';
-import { publishNextVersion } from './fixtures/registry';
+import { packageDigest, publishNextVersion } from './fixtures/registry';
 import { snap } from './fixtures/snap';
 import { submitProposal, voteYes, type ProposalForm } from './fixtures/voting';
 
@@ -99,7 +100,31 @@ async function fileVoteExecute(page: Page, form: ProposalForm) {
 	expect(await decided(id), 'the accepted action ran').toBe('executed');
 }
 
-test('a poll is voted and accepted', async ({ page }) => {
+/** Files the install of `id` at `version` (`extension_install` or `codex_install`) naming the registry's package digest
+ * as its checksum, has both members vote yes and expects it to have run. The realm keeps marketplace approval on: a
+ * package nobody reviewed installs only by a vote that names what it installs, which the voting page's form does not
+ * ask for (it files `{extension, version}` alone), so the proposal is filed with proposal_create. */
+async function installByVote(
+	page: Page,
+	title: string,
+	op: 'extension_install' | 'codex_install',
+	id: string,
+	version: string
+) {
+	const checksum = packageDigest(realm, `ext/${id}/${version}`);
+	const target = op === 'codex_install' ? { codex: id } : { extension: id };
+	const filed = await runOp(
+		realm,
+		'proposal_create',
+		{ title, action: { op, args: { ...target, version, checksum } } },
+		founderIdentity(realm)
+	);
+	expect(filed, `proposal_create: ${filed.error}`).toMatchObject({ ok: true });
+	await bothVoteYes(page, filed.proposal as string);
+	expect(await decided(filed.proposal as string), 'the accepted action ran').toBe('executed');
+}
+
+test('a poll is voted and accepted', { tag: '@basic' }, async ({ page }) => {
 	const id = await file(page, {
 		type: 'poll',
 		title: `Plant a tree in the square ${RUN}`,
@@ -111,16 +136,13 @@ test('a poll is voted and accepted', async ({ page }) => {
 });
 
 test('an extension install is voted and executed', async ({ page }) => {
-	await fileVoteExecute(page, {
-		type: 'upgrade',
-		title: `Install hello_world ${RUN}`,
-		description: 'Install the hello_world extension from the registry.',
-		upgrade: {
-			target: 'extension',
-			packageId: 'hello_world',
-			version: extensionVersion('hello_world')
-		}
-	});
+	await installByVote(
+		page,
+		`Install hello_world ${RUN}`,
+		'extension_install',
+		'hello_world',
+		extensionVersion('hello_world')
+	);
 	expect(await installedExtensions()).toHaveProperty(
 		'hello_world',
 		extensionVersion('hello_world')
@@ -133,53 +155,87 @@ test('an extension upgrade is voted and executed', async ({ page }) => {
 		'extensions/extensions/hello_world',
 		(await installedExtensions()).hello_world
 	);
-	await fileVoteExecute(page, {
-		type: 'upgrade',
-		title: `Upgrade hello_world to ${newer} ${RUN}`,
-		description: 'Move hello_world to the newer published version.',
-		upgrade: { target: 'extension', packageId: 'hello_world', version: newer }
-	});
+	await installByVote(
+		page,
+		`Upgrade hello_world to ${newer} ${RUN}`,
+		'extension_install',
+		'hello_world',
+		newer
+	);
 	expect(await installedExtensions()).toHaveProperty('hello_world', newer);
 });
 
 test('a codex install is voted and executed', async ({ page }) => {
 	const active = await readOp(realm, 'codex_status', { count: 1 }, founderIdentity(realm));
 	const [, running] = (active.codex as { id: string }).id.split('@');
-	const newer = publishNextVersion(realm, 'codices/codices/syntropia', running);
-	await fileVoteExecute(page, {
-		type: 'upgrade',
-		title: `Install syntropia ${newer} ${RUN}`,
-		description: 'Install the newer published syntropia codex.',
-		upgrade: { target: 'codex', packageId: 'syntropia', version: newer }
-	});
+	const newer = publishNextVersion(realm, 'codices/codices/agora', running);
+	await installByVote(
+		page,
+		`Install agora ${newer} ${RUN}`,
+		'codex_install',
+		'agora',
+		newer
+	);
 	const status = await readOp(realm, 'codex_status', { count: 1 }, founderIdentity(realm));
-	expect((status.codex as { id: string }).id).toBe(`syntropia@${newer}`);
+	expect((status.codex as { id: string }).id).toBe(`agora@${newer}`);
 });
 
-// After launch the founder is a member like the others: administering the realm, as releasing it, is
-// something a vote gives. A role assignment is a proposal of its own kind, and the next ones need it.
-test('a role assignment is voted and executed', async ({ page }) => {
+// The founder is the realm's first administrator, and here the members decide who is one: a vote takes the role away and
+// another gives it back. A role assignment is a proposal of its own kind, and the next ones need the role.
+test('a role assignment is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
+	for (const [op, after] of [
+		['role_revoke', ['member']],
+		['role_assign', ['admin', 'member']]
+	] as const) {
+		const filed = await runOp(
+			realm,
+			'proposal_create',
+			{
+				title: `The founder's administrator role: ${op} ${RUN}`,
+				action: { op, args: { user: realm.founder, profile: 'admin' } }
+			},
+			founder
+		);
+		await bothVoteYes(page, filed.proposal as string);
+		expect(await decided(filed.proposal as string)).toBe('executed');
+		const me = await readOp(realm, 'me', {}, founder);
+		expect((me.user as { profiles: string[] }).profiles.sort()).toEqual(after);
+	}
+});
+
+// From the launch on, the codex puts what the root department decides to a vote of the whole realm. The specs that
+// follow are about land, budgets and courts, not about who decides, so both members vote that one officer decides.
+test('the members vote that one officer decides for the realm', { tag: '@basic' }, async ({ page }) => {
+	const founder = founderIdentity(realm);
+	const policy = async () =>
+		(
+			(await readOp(realm, 'department_get', { department: 'Administration' }, founder))
+				.department as { policy: { m: number; n: number } }
+		).policy;
+	expect((await policy()).n, 'the launched realm decides by a vote').toBeGreaterThan(1);
+
+	// The founder holds the permission, yet the call only files a proposal.
 	const filed = await runOp(
 		realm,
-		'proposal_create',
-		{
-			title: `Make the founder an administrator ${RUN}`,
-			action: { op: 'role_assign', args: { user: realm.founder, profile: 'admin' } }
-		},
+		'department_set_policy',
+		{ department: 'Administration', m: 1, n: 1 },
 		founder
 	);
+	expect(filed, `department_set_policy: ${filed.error}`).toMatchObject({
+		ok: true,
+		requires_vote: true
+	});
 	await bothVoteYes(page, filed.proposal as string);
 	expect(await decided(filed.proposal as string)).toBe('executed');
-	const me = await readOp(realm, 'me', {}, founder);
-	expect((me.user as { profiles: string[] }).profiles).toContain('admin');
+	expect(await policy()).toMatchObject({ m: 1, n: 1 });
 });
 
 // The voting form files no release; the realm files one from any member's proposal. (The managed_services page
 // files it too, but only when the realm's own policy asks a vote for administrators' calls.)
 test('a Realms GOS release is voted and executed', async ({ page }) => {
 	const version = `99.0.${Date.now()}`;
-	// The realm accepts a release only if its trust policy approves that module; the local realm asks no approval.
+	// The realm accepts a release only if its trust policy approves that module: e2e_standalone_realm.py pins this one.
 	const moduleHash = `sha256:${'ab'.repeat(32)}`;
 	const filed = await runOp(
 		realm,
@@ -254,12 +310,12 @@ test('a realm-wide vote is voted and executed', async ({ page }) => {
 
 // The treasury pays through the realm's ledger. The fund is filled the way it is in life: an invoice is billed and
 // paid into the account the realm names, and the realm books it. (The test ledger lets anyone mint.)
-test('a treasury transaction is voted and executed', async ({ page }) => {
+test('a treasury transaction is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const symbol = 'E2E';
 	const run = async (op: string, args: Record<string, unknown>) => {
 		const reply = await runOp(realm, op, args, founder);
-		expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+		expectDone(op, reply);
 		return reply;
 	};
 	await run('token_register', { symbol, ledger: realm.token_ledger, decimals: 8, fee: 10_000 });

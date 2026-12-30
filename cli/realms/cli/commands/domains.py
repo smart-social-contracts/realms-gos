@@ -538,7 +538,7 @@ def apply_target(
 
 # ── typer commands ───────────────────────────────────────────────────────────
 
-domains_app = typer.Typer(name="domains", help="Custom domains of a Casals sheet (Cloudflare or Infomaniak DNS + IC gateway registration)")
+domains_app = typer.Typer(pretty_exceptions_show_locals=False, name="domains", help="Custom domains of a Casals sheet (Cloudflare or Infomaniak DNS + IC gateway registration)")
 
 
 def _common(sheet_path: Path, env: str, export: Optional[Path], conductor: str, canister: list[str], identity: str):
@@ -630,6 +630,11 @@ def domains_apply(
             )
     except (CloudflareError, InfomaniakError, domain_reg.DomainRegistrationError, RuntimeError) as exc:
         console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2)
+    except requests.RequestException as exc:
+        # Only the kind of failure and where: the request held the provider's token in its headers.
+        url = getattr(getattr(exc, "request", None), "url", None) or ""
+        console.print(f"[red]{type(exc).__name__} reaching {escape(url.split('?', 1)[0]) or 'the DNS provider'}[/red]")
         raise typer.Exit(code=2)
     if not healthy:
         raise typer.Exit(code=1)

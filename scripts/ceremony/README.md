@@ -15,14 +15,14 @@ along with it.
 
 ## What the ceremony produces
 
-IC operator identities held in YubiKey PIV slot `9c`, usable as HSM-backed dfx
+IC operator identities held in YubiKey PIV slot `9c`, usable as HSM-backed icp
 identities. No PEM ever leaves the ceremony:
 
 ```bash
-dfx identity new ceremony-prod \
-  --hsm-key-id 02 \
-  --hsm-pkcs11-lib-path /usr/lib/x86_64-linux-gnu/libykcs11.so
-export DFX_HSM_PIN='<PIV PIN>'
+icp identity link hsm ceremony-prod \
+  --pkcs11-module /usr/lib/x86_64-linux-gnu/pkcs11/opensc-pkcs11.so \
+  --key-id 02
+icp identity principal --identity ceremony-prod   # asks for the PIV PIN
 ```
 
 The resulting principal must match the `principal` recorded in the ceremony's

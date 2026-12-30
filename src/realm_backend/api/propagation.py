@@ -24,12 +24,12 @@ install job.
 import json
 
 from api import codex as runtime
-from api import installs, links, quarters, tasks
+from api import installs, links, members, quarters, tasks
 from core import chain, change_list, compliance, legislation
 from core import layered_codex as store
 from core.db import JSON_MAX, Conflict, Fail, each, find, first, next_id, put
 from core.op import op
-from ggg import Codex, FederationMessage, InstallJob, LayeredCodex, Quarter, Task, TaskSchedule
+from ggg import Codex, Department, FederationMessage, InstallJob, LayeredCodex, Quarter, Task, TaskSchedule
 
 # The federation_message topics of this module (core.legislation lists them: no chapter, hook or forbid runs on a message
 # that carries one). A local holder of quarter.sync can relay any other topic to the quarters, but never these: only the
@@ -39,10 +39,11 @@ STAGE, UNSTAGE, REVERT = OWN = legislation.PROPAGATION
 # within moments, and a flag raised in between would be a flag withdrawn at once.
 JUDGE_AFTER = 60
 # Seconds before the capital tells a quarter that still runs no codex to stage its codex whole again (``bring``): one that
-# could not take it, or refused it, is not told at every report it makes, which is every hour.
+# could not take it, refused it or did not answer is not told at every report it makes, which is every hour or more
+# often: each time is the whole codex, built, sent and recorded.
 BRING_AGAIN = 24 * 3600
-# On a capital, the codex it last told each quarter to stage whole, and when, by quarter id (``taken_up``). Not stored,
-# so that it is gone with an upgrade: the upgrade that brings a fix for what failed tells them again at their next report.
+# On a capital, the codex it last told each quarter to stage whole, and when, by quarter id. Not stored, so that it is
+# gone with an upgrade: the upgrade that brings a fix for what failed tells them again at their next report.
 _brought = {}
 NOT_WHOLE = ("a codex is sent whole to a quarter that has never run one: this one runs a codex, or voted to run none "
              "(codex_uninstall), which its capital's codex does not overrule")  # an answer, recorded on both sides
@@ -59,14 +60,33 @@ def announce(job):
     Both ends keep the message in a ``FederationMessage``, whose body holds at most ``JSON_MAX`` characters: a body
     above it would be lost in the quarter with no trace, and the quarter would drift. So a capital with quarters
     refuses to stage a codex it cannot announce, and its install fails with the reason."""
-    row = LayeredCodex[job.staged["codex"]]
+    row = LayeredCodex["id", job.staged["codex"]]
     body = {"codex": row.id, "checksum": job.change_list["checksum"], "at": row.activates_at or job.started_at,
-            "proposal": job.proposal, "layers": for_quarters(job.staged["layers"])}
+            "proposal": job.proposal, "layers": for_quarters(job.staged["layers"]), **words(row)}
     size = len(json.dumps(body))
     if size > JSON_MAX and audience():
         raise Fail(f"the layers from above are too big to announce to the quarters: {size} characters, at most "
                    f"{JSON_MAX}")
     tell_all(STAGE, body)
+
+
+def words(row):
+    """For a quarter that stages the codex ``row``: which of its chapters are a department's word (``decided_by``,
+    api.update_rules.attribute), by chapter id, when some are, each with the ``department`` and the permissions it holds here
+    (``held``): a quarter has departments of its own, and holds the chapter to what the capital's may do."""
+    found = {}
+    for chapter, entry in row.chapters.items():
+        if entry.get("decided_by"):
+            department = Department["id", entry["decided_by"]]
+            found[chapter] = {"department": entry["decided_by"],
+                              "held": sorted(members.powers(department)) if department is not None else []}
+    return {"decided_by": found} if found else {}
+
+
+def is_word(value):
+    """Whether ``value`` is what ``words`` says of a chapter."""
+    return isinstance(value, dict) and isinstance(value.get("department"), str) and isinstance(value.get("held"), list) \
+        and all(isinstance(perm, str) for perm in value["held"])
 
 
 def for_quarters(layers):
@@ -98,7 +118,7 @@ def correct(quarter, reported):
     current = runtime.active()
     if current is None or quarter.codex_id in ("", current.id):
         return
-    running = LayeredCodex[quarter.codex_id]
+    running = LayeredCodex["id", quarter.codex_id]
     if running is not None and running.status == "reverted":
         chain.set_timer(0, lambda cid=quarter.id, codex_id=current.id: tell(cid, REVERT, {"codex": codex_id}))
 
@@ -108,8 +128,8 @@ def bring(quarter):
     whole, its own layer (``own``) and the layers from above, at once (``at`` 0). A quarter added after the capital's
     install has no codex that a change list replaces, so no install would reach it (realms-gos#745): this reaches it at
     its first report, which adoption makes, and repairs one already left without a codex at its next. It is told again
-    after ``BRING_AGAIN``, or once the codex in force changed (``taken_up``); one that voted to run none refuses it
-    (``on_stage``): the repair respects a quarter's own decision. Nothing is said when the message would be above ``JSON_MAX`` (``announce``). Until it runs the
+    after ``BRING_AGAIN``, whatever it answered, or once the codex in force changed; one that voted to run none refuses
+    it (``on_stage``): the repair respects a quarter's own decision. Nothing is said when the message would be above ``JSON_MAX`` (``announce``). Until it runs the
     codex it reads non-compliant, and the capital's ``FederationMessage`` of each try keeps its answer."""
     target = required()
     if target is None or quarter.status != "active":
@@ -125,24 +145,15 @@ def bring(quarter):
 def send_whole(cid, codex_id):
     """Tell the quarter ``cid`` to stage the codex ``codex_id`` whole (``bring``), unless it has gone since (a pending
     codex the capital dropped). A generator."""
-    target = LayeredCodex[codex_id]
+    target = LayeredCodex["id", codex_id]
     if target is None:
         return
     realm = store.own_source()
     body = {"codex": target.id, "at": 0, "proposal": target.proposal,
             "layers": change_list.layers_for(installs.installed_layers(target, realm), [], None),
-            "own": {"source": realm, **installs.own_layer(target, realm)}}
+            "own": {"source": realm, **installs.own_layer(target, realm)}, **words(target)}
     if len(json.dumps(body)) <= JSON_MAX:
-        yield from tell(cid, STAGE, body, recorded=lambda reply: taken_up(cid, reply))
-
-
-def taken_up(cid, reply):
-    """The answer of quarter ``cid`` to the codex sent whole (``bring``), as the record keeps it. One that answered,
-    taking it up or refusing it because it runs a codex or voted to run none, is told again after ``BRING_AGAIN``; one
-    that did not answer, or could not read it (it is on the previous release), at its next report."""
-    if not reply.get("ok"):
-        _brought.pop(cid, None)
-    return reply
+        yield from tell(cid, STAGE, body)
 
 
 def withdraw(codex_id):
@@ -186,7 +197,8 @@ def staging(codex_id):
 
 def on_stage(c, body):
     """From the capital: stage the codex ``codex`` (its change list is stored under ``checksum`` there) and switch to
-    it at ``at``, with the ``layers`` from above the capital staged: the capital is the quarter's authority for them, and
+    it at ``at``, with the ``layers`` from above the capital staged and, in ``decided_by``, the chapters that are a
+    department's word (``words``): the capital is the quarter's authority for them, and
     the codex id the quarter builds must still be the one announced. A quarter that runs no codex is sent the codex
     whole instead of a change list (``bring``): the capital's ``own`` layer, which it builds with the ``layers``; a
     quarter that runs a codex, or voted to run none, answers that it refuses it, and its audit log keeps why.
@@ -202,6 +214,9 @@ def on_stage(c, body):
                    "layers, at} for the whole codex")
     if not ((layers is None and whole is None) or staged_layers(layers)):
         raise Fail("layers are {relays: [...], vouchers: {...}, vouching: {...} or null}")
+    words = body.get("decided_by") or {}
+    if not (isinstance(words, dict) and all(map(is_word, words.values()))):
+        raise Fail("decided_by is {chapter: {department, held: [permissions]}}")
     current = runtime.active()
     if current is not None and current.id == codex_id:
         return {"staged": "active"}
@@ -220,7 +235,7 @@ def on_stage(c, body):
     # The job names no proposal: the capital's id could be the id of one of this realm's own, which would then switch it.
     job = store.start_job("", {"url": "", "checksum": checksum} if whole is None else {"codex": codex_id})
     job.staged = {"announced": {"codex": codex_id, "at": at, "capital": c.by,
-                                "proposal": str(body.get("proposal") or "")}}
+                                "proposal": str(body.get("proposal") or ""), **({"decided_by": words} if words else {})}}
     if layers is not None:  # a capital on the previous release sends none, and the job reads this realm's records
         job.staged = {**job.staged, "layers": layers}
     if whole is not None:  # the change list the job checks, which it does not fetch (installs.fetch_change_list)
@@ -286,7 +301,7 @@ def schedule(job, at):
 
 def unschedule(job):
     """``job`` ended without the switch (it failed, or a newer announcement replaced it): its task does not fire."""
-    task = Task[task_name(job)]
+    task = Task["name", task_name(job)]
     if task is not None:
         tasks.stop(task)
 
@@ -358,7 +373,7 @@ def judge(quarter, reported, target):
         return compliance.valid("compliant")
     before = compliance.of(quarter.compliance)
     since = before["NonCompliant"]["since"] if isinstance(before, dict) else took_effect(target)
-    theirs = LayeredCodex[reported] if reported else None
+    theirs = LayeredCodex["id", reported] if reported else None
     return compliance.valid({"NonCompliant": {"since": since, "stale": behind(target, theirs)}})
 
 

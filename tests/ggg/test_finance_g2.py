@@ -5,7 +5,7 @@ import pytest
 import fake_chain
 import world
 from core import op
-from ggg import Budget, Department, External, FinancialReport, FiscalPeriod, Invoice, Loan, Treasury
+from ggg import Budget, Department, External, FinancialReport, FiscalPeriod, Invoice, Loan, Treasury, Realm
 from kit import call, denied, ok
 from test_ratios import stored_as_version_1
 from test_treasury import FY2026, allocate, balance_reply, draft, ledger_ok, one_item, propose, receive, setup_finance
@@ -123,6 +123,7 @@ def test_a_budget_needs_a_period_with_drafts_and_at_least_a_year():
 def test_the_budget_of_a_period_is_the_realms_to_decide():
     setup_finance()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     draft("ROADS", "capital", 300)
     p = propose()["proposal"]
     assert (Budget["B-1"].status, Budget["B-1"].proposal) == ("proposed", p)  # fixed when the proposal is filed
@@ -415,6 +416,7 @@ def test_the_debt_of_the_realm_stays_an_amount_of_money():
 def test_borrowing_is_the_realms_to_decide():
     setup_lending()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = borrow()["proposal"]
     assert Loan.count() == 0
     for voter in world.PEOPLE:
@@ -445,8 +447,8 @@ def test_an_invoice_has_items_that_sum_to_its_amount():
     out = ok("invoice_create", "bob", payer="alice", amount=120, items=WATER, facts={"parcel": "L-17"})
     inv = Invoice[out["invoice"]]
     assert (inv.amount, inv.items, inv.facts) == (120, WATER, {"parcel": "L-17"})
-    assert [i["amount"] for i in ok("my_invoices", "alice")["invoices"]] == [120]
-    assert ok("my_invoices", "alice")["invoices"][0]["items"] == WATER
+    assert [i["amount"] for i in ok("my_invoices", "alice")["invoices"]] == ["120"]  # money as GGG's JSON writes it
+    assert ok("my_invoices", "alice")["invoices"][0]["items"] == [{**i, "amount": str(i["amount"])} for i in WATER]
 
 
 @pytest.mark.parametrize("items, amount", [([], 5), (None, 5), (one_item(5), 6), ("fee", 5),

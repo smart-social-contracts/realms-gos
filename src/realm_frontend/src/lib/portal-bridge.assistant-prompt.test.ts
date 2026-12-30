@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameInPortal, sendBridgeInit } from './test-stubs/portal-frame';
 
 /**
  * `assistant:prompt` carries a question and the text it is about up to the
@@ -11,26 +12,42 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /** A fresh module instance: portal-bridge keeps the port in module state. */
 async function freshBridge() {
 	vi.resetModules();
+	frameInPortal();
 	return await import('./portal-bridge.ts');
 }
 
+const FLUSH = 'test:flush';
+
 /** Hand the realm a port the way the portal host does, and record what it posts. */
-function handshake(): { sent: Array<Record<string, unknown>>; port: MessagePort } {
+function handshake(): {
+	sent: Array<Record<string, unknown>>;
+	port: MessagePort;
+	delivered: () => Promise<void>;
+} {
 	const channel = new MessageChannel();
 	const sent: Array<Record<string, unknown>> = [];
-	channel.port1.onmessage = (event) => sent.push(event.data);
+	let flushed = () => {};
+	channel.port1.onmessage = (event) => {
+		if (event.data?.type === FLUSH) flushed();
+		else sent.push(event.data);
+	};
 	channel.port1.start?.();
-	window.dispatchEvent(
-		new MessageEvent('message', {
-			data: { type: 'bridge:init', version: '1' },
-			ports: [channel.port2]
-		})
-	);
-	return { sent, port: channel.port1 };
+	sendBridgeInit(channel.port2);
+	/**
+	 * Everything the realm has posted on this port so far has arrived. jsdom has no MessageChannel, so this one is
+	 * Node's: it delivers in the event loop's poll phase, and a setTimeout(0) can run first. A port keeps its order,
+	 * so a marker posted after the realm's messages arrives after them.
+	 */
+	const delivered = () =>
+		new Promise<void>((resolve) => {
+			flushed = resolve;
+			channel.port2.postMessage({ type: FLUSH });
+		});
+	return { sent, port: channel.port1, delivered };
 }
 
-/** Messages are delivered on a macrotask in jsdom. */
-const delivered = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** One turn of the event loop: jsdom dispatches window messages on a setTimeout(0), so they are there after it. */
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const prompt = {
 	message: 'Explain eu/data_protection.py (layer eu, runs here)',
@@ -50,7 +67,7 @@ describe('portalAssistantPrompt', () => {
 	it('posts the question and its text on the port the portal transferred', async () => {
 		const bridge = await freshBridge();
 		const dispose = bridge.initPortalBridge();
-		const { sent } = handshake();
+		const { sent, delivered } = handshake();
 
 		expect(bridge.portalAssistantPrompt(prompt)).toBe(true);
 		await delivered();
@@ -69,7 +86,7 @@ describe('portalAssistantPrompt', () => {
 		window.addEventListener('message', listener);
 
 		bridge.portalAssistantPrompt(prompt);
-		await delivered();
+		await nextTask();
 		window.removeEventListener('message', listener);
 		dispose();
 
@@ -93,7 +110,7 @@ describe('portalAssistantPrompt', () => {
 		);
 
 		expect(bridge.portalAssistantPrompt(prompt)).toBe(false);
-		await delivered();
+		await nextTask();
 		dispose();
 
 		expect(sent).toEqual([]);
@@ -105,7 +122,7 @@ describe('portalAssistantPrompt', () => {
 
 		expect(bridge.portalAssistantPrompt(prompt)).toBe(false);
 		expect(bridge.portalAssistantOpen()).toBe(false);
-		const { sent } = handshake();
+		const { sent, delivered } = handshake();
 		await delivered();
 		dispose();
 
@@ -118,7 +135,7 @@ describe('portalAssistantPrompt', () => {
 		sessionStorage.clear();
 		const bridge = await freshBridge();
 		const dispose = bridge.initPortalBridge();
-		const { sent } = handshake();
+		const { sent, delivered } = handshake();
 
 		expect(bridge.portalAssistantPrompt(prompt)).toBe(false);
 		await delivered();
@@ -130,7 +147,7 @@ describe('portalAssistantPrompt', () => {
 	it('refuses a prompt with no question', async () => {
 		const bridge = await freshBridge();
 		const dispose = bridge.initPortalBridge();
-		const { sent } = handshake();
+		const { sent, delivered } = handshake();
 
 		expect(bridge.portalAssistantPrompt({ message: '', autoSend: true })).toBe(false);
 		await delivered();
@@ -144,7 +161,7 @@ describe('portalFocusPush', () => {
 	it('pushes only source, uri and label — the document text stays behind', async () => {
 		const bridge = await freshBridge();
 		const dispose = bridge.initPortalBridge();
-		const { sent } = handshake();
+		const { sent, delivered } = handshake();
 
 		bridge.portalFocusPush({
 			source: 'codex_viewer',

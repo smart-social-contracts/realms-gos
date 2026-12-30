@@ -243,7 +243,7 @@ def test_the_resolver_runs_in_the_canister(realm):
     assert sum(cost.values()) < 400_000_000, cost
 
 
-# ── S2 (realms-gos#484): the Cedar a forbid becomes, generated in the realm ─────────────────────────
+# ── S2 (realms-gos#484): the forbids, bound, rebuilt and decided in the realm ───────────────────────
 
 RATE = {"type": "Long", "optional": True, "min": 0, "max": 100_000_000}
 TAX_ENTRY = {"code": "String", "rate": RATE}
@@ -311,39 +311,33 @@ INJECTION = (
     "from realms.legislation import above, months\nU = '_'\nclass Procedure(above('procedure')):\n"
     "    default_decision_deadline = months(type('E', (int,), {U + U + 'str' + U + U: lambda self: '6 && false'})(6))\n"
 )
-CEDAR_CODE = """
+FORBIDS_CODE = """
 import json
-from realms.legislation import Codex
-from ic_basilisk_toolkit import cedar
-from core import auth
+from realms.legislation import Codex, binding
 
 codex = Codex(["eu/es", "eu/es/vc/46250-valencia"], realm="eu/es/vc/46250-valencia", facts=%(facts)r)
 codex.load("eu/es", "tax", %(es_tax)r)
 codex.load("eu/es/vc/46250-valencia", "tax", %(valencia_tax)r)
 codex.load("eu/es", "procedure", %(es_procedure)r)
 before = ic.performance_counter(0)
-policies = codex.cedar()
-schema = codex.cedar_schema(context=auth.CONTEXT)
-generated = ic.performance_counter(0)
-entities = [{"uid": {"type": "Realm::User", "id": "u"}, "attrs": {"permissions": ["all"], "banned": False}, "parents": []},
-            {"uid": {"type": "Realm::Realm", "id": "1"}, "attrs": {}, "parents": []}]
-blank = {k: "" if t == "String" else False if t == "Bool" else [] for k, t in auth.CONTEXT.items()}
-
-def decide(action, facts):
-    context = dict(blank, op=action, facts=facts)
-    return cedar.is_authorized('Realm::User::"u"', 'Realm::Action::"%%s"' %% action, 'Realm::Realm::"1"', entities, context)
+bound = codex.forbids()
+text, data = binding.listing(bound), json.loads(json.dumps([f.data() for f in bound]))
+written = ic.performance_counter(0)
 
 try:  # the review of #546: a setting built from an int subclass with its own __str__
     codex.load("eu/es/vc/46250-valencia", "procedure", %(injection)r)
     injection = "LOADED"
 except Exception as e:
     injection = f"{type(e).__name__}: {e}"
-decisions, error = {}, None
+decisions, error, rebuilt = {}, None, None
 try:
-    # Strict validation by the realm's own Cedar engine, then a few decisions. The permit stands in for
-    # the realm's permits: the forbids alone decide.
-    cedar.load(schema, "permit (principal, action, resource);\\n" + policies)
-    loaded = ic.performance_counter(0)
+    loaded = binding.load(data, binding.FactSchema(%(facts)r))
+    done = ic.performance_counter(0)
+    rebuilt = binding.listing(loaded)
+
+    def decide(action, facts):
+        return not any(f.evaluate(facts) for f in loaded if action in f.actions)
+
     decisions = {
         "urban at the cap": decide("tax_policy_propose.taxes", {"code": "ibi_urban", "rate": 1240000}),
         "urban over the cap": decide("tax_policy_propose.taxes", {"code": "ibi_urban", "rate": 1240001}),
@@ -355,11 +349,9 @@ try:
     decided = ic.performance_counter(0)
 except Exception as e:
     error = f"{type(e).__name__}: {e}"
-finally:
-    cedar.load(auth.SCHEMA, auth.GUARDRAILS + auth.POLICIES)  # the realm's own policy set again
-print(json.dumps({"cedar": policies, "schema": schema, "context": auth.CONTEXT, "decisions": decisions, "error": error,
-                  "injection": injection,
-                  "cost": {"generate": generated - before, "load": loaded - generated, "decide": decided - loaded} if error is None else None}))
+print(json.dumps({"text": text, "rebuilt": rebuilt, "decisions": decisions, "error": error, "injection": injection,
+                  "cost": {"write": written - before, "rebuild": done - written, "decide": decided - done}
+                  if error is None else None}))
 """ % {
     "facts": FACTS,
     "es_tax": ES_TAX,
@@ -369,12 +361,12 @@ print(json.dumps({"cedar": policies, "schema": schema, "context": auth.CONTEXT, 
 }
 
 
-def test_the_realm_generates_the_same_cedar_as_a_laptop_and_its_engine_validates_it(
+def test_the_realm_writes_the_same_forbids_as_a_laptop_and_rebuilds_and_decides_with_them(
     realm,
 ):
-    """The canonical Cedar (§6 rule 5) is byte-identical in the realm and on the laptop; the realm's
-    Cedar engine (cedar-policy 4.12) validates it strictly against the generated schema and decides
-    with it: the per-list actions at propose and at draft, and a Period in another unit (§5.8, §9.4).
+    """The canonical text (§6 rule 5) is byte-identical in the realm and on the laptop; the realm rebuilds the forbids
+    from the data the sandbox hands over and decides with them: the per-list actions at propose and at draft, and a
+    Period in another unit (§5.8, §9.4).
     """
     import os
     import sys
@@ -393,23 +385,16 @@ def test_the_realm_generates_the_same_cedar_as_a_laptop_and_its_engine_validates
     laptop.load("eu/es/vc/46250-valencia", "tax", VALENCIA_TAX)
     laptop.load("eu/es", "procedure", ES_PROCEDURE)
 
-    out = realm.shell(CEDAR_CODE)
+    out = realm.shell(FORBIDS_CODE)
     assert out.startswith("{"), out  # a traceback otherwise
     got = json.loads(out)
     assert got["error"] is None, got["error"]
     assert (
         "type(name, bases, dict) is not allowed in a chapter" in got["injection"]
     ), got["injection"]
-    assert got["cedar"] == laptop.cedar()
-    assert (
-        '@id("eu/es/tax/ibi_urban_cap")' in got["cedar"]
-        and "+ (if true then 70000 else 0)" in got["cedar"]
-    )
-    assert 'action "tax_policy_draft.taxes" in ["call"]' in got["schema"]
-    # Every field of the realm's own context (core/auth.py) is in the schema; none is named here, so a field
-    # added or renamed there cannot leave this test behind.
-    missing = [f"{n}: {t}" for n, t in got["context"].items() if f"{n}: {t}" not in got["schema"]]
-    assert got["context"] and not missing, missing
+    assert got["text"] == laptop.listing() == got["rebuilt"]
+    assert "@id('eu/es/tax/ibi_urban_cap')" in got["text"] and "with S.capital = True" in got["text"]
+    assert "forbid tax_policy_propose.taxes, tax_policy_draft.taxes" in got["text"]
     assert got["decisions"] == {
         "urban at the cap": True,
         "urban over the cap": False,
@@ -420,6 +405,6 @@ def test_the_realm_generates_the_same_cedar_as_a_laptop_and_its_engine_validates
     }
     cost = got["cost"]
     print(
-        f"cedar: generate {cost['generate']:,} instructions, load {cost['load']:,}, six decisions {cost['decide']:,}"
+        f"forbids: write {cost['write']:,} instructions, rebuild {cost['rebuild']:,}, six decisions {cost['decide']:,}"
     )
-    assert cost["generate"] < 100_000_000, cost
+    assert cost["write"] < 100_000_000, cost

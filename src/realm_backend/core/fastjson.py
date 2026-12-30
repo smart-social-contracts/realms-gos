@@ -13,7 +13,9 @@ depend on it: ``dumps`` writes compact separators and non-ASCII characters as th
 ``loads`` reports a malformed text as CPython does, with the line and column (``JSONDecodeError``, below).
 A keyword is honoured or refused with a TypeError, never dropped: the stub took ``**kw`` and ignored it, so a caller
 that passed one that matters (``object_pairs_hook``, to refuse a repeated key) worked under CPython's json in the
-tests and did nothing in the canister. ``loads`` honours ``object_pairs_hook``; ``dumps`` the keywords the stub names.
+tests and did nothing in the canister. ``loads`` honours ``object_pairs_hook``, ``parse_constant``, ``parse_float`` and
+``strict``, which reads as CPython's json does: no control character in a string, nothing but white space after the
+first value; ``dumps`` the keywords the stub names. Without them ``loads`` reads as the stub did.
 This belongs in basilisk's preamble; it is here until that release.
 """
 
@@ -63,21 +65,30 @@ def install():
     json.loads, json.dumps = loads, dumps
 
 
-def loads(text, *, object_pairs_hook=None):
-    """The first JSON value in ``text``. Raises JSONDecodeError where there is none. ``object_pairs_hook``, as CPython's,
-    makes each object from the list of its ``(key, value)`` pairs."""
+def loads(text, *, object_pairs_hook=None, parse_constant=None, parse_float=None, strict=False):
+    """The first JSON value in ``text``. Raises JSONDecodeError where there is none. As CPython's: ``object_pairs_hook``
+    makes each object from the list of its ``(key, value)`` pairs, ``parse_constant`` reads ``NaN``, ``Infinity`` and
+    ``-Infinity``, ``parse_float`` a number with a fraction or an exponent. ``strict`` refuses a control character in a
+    string and anything but white space after the first value; without it, both are read as the stub read them."""
     if isinstance(text, (bytes, bytearray)):
         text = text.decode("utf-8")
     elif not isinstance(text, str):
         raise TypeError(f"the JSON object must be str, bytes or bytearray, not {type(text).__name__}")
     start = len(text) - len(text.lstrip(" \t\n\r"))
-    scanner = _Scanner
-    if object_pairs_hook is not None:
-        scanner = type("_PairsScanner", (_Scanner,), {"object_pairs_hook": object_pairs_hook})
+    given = {name: value for name, value in (("object_pairs_hook", object_pairs_hook), ("parse_constant", parse_constant),
+                                             ("parse_float", parse_float)) if value is not None}
+    if strict:
+        given["strict"] = True
+    scanner = type("_GivenScanner", (_Scanner,), given) if given else _Scanner
     try:
-        return _json.make_scanner(scanner)(text, start)[0]
+        value, end = _json.make_scanner(scanner)(text, start)
     except StopIteration as no_value:
         raise JSONDecodeError("Expecting value", text, no_value.value) from None
+    if strict:
+        after = end + len(text[end:]) - len(text[end:].lstrip(" \t\n\r"))
+        if after != len(text):
+            raise JSONDecodeError("Extra data", text, after)
+    return value
 
 
 def dumps(obj, ensure_ascii=True, sort_keys=False, indent=None, separators=None, default=None):

@@ -1,11 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import {
+	EXTENSION_CLOSED,
+	ONE_WAITING,
 	bridgeModalRequest,
+	dropBridgeModalsFrom,
+	requestBridgeModal,
 	resetBridgeModalQueueForTests,
 	showBridgeAlert,
 	showBridgeNotice,
+	showBridgeNotify,
 } from './bridge-modal';
+
+const dialog = (from: string | undefined, body: string) =>
+	requestBridgeModal({ from, title: 't', body, actions: [{ id: 'ok', label: 'OK' }] });
 
 afterEach(() => {
 	resetBridgeModalQueueForTests();
@@ -86,6 +94,47 @@ describe('modal queue', () => {
 		get(bridgeModalRequest)?.resolve('close');
 		await second;
 
+		expect(get(bridgeModalRequest)).toBeNull();
+	});
+});
+
+describe("an extension's dialogs", () => {
+	it('wait at most one behind the one shown; another is refused, and other extensions and the realm still queue', async () => {
+		const shown = dialog('board', 'one');
+		const waiting = dialog('board', 'two');
+		await expect(dialog('board', 'three')).rejects.toThrow(ONE_WAITING);
+		const other = dialog('vault', 'other');
+		const realm = dialog(undefined, 'realm');
+		const realmAgain = dialog(undefined, 'realm again');
+		expect(get(bridgeModalRequest)?.body).toBe('one');
+		const order: string[] = [];
+		for (const next of [shown, waiting, other, realm, realmAgain]) {
+			order.push(get(bridgeModalRequest)!.body);
+			get(bridgeModalRequest)!.resolve('ok');
+			await next;
+		}
+		expect(order).toEqual(['one', 'two', 'other', 'realm', 'realm again']);
+	});
+
+	it('drop a notice past the one waiting with a warning', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		void dialog('board', 'one');
+		void showBridgeNotify('info', 'two', 'board');
+		await showBridgeNotify('info', 'three', 'board');
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('a notice from board was dropped'));
+		warn.mockRestore();
+	});
+
+	it('go when the extension is closed, the one shown and the one waiting; the others then show', async () => {
+		const shown = dialog('board', 'one');
+		const waiting = dialog('board', 'two');
+		const other = dialog('vault', 'other');
+		dropBridgeModalsFrom('board');
+		await expect(shown).rejects.toThrow(EXTENSION_CLOSED);
+		await expect(waiting).rejects.toThrow(EXTENSION_CLOSED);
+		expect(get(bridgeModalRequest)?.body).toBe('other');
+		get(bridgeModalRequest)!.resolve('ok');
+		await other;
 		expect(get(bridgeModalRequest)).toBeNull();
 	});
 });

@@ -10,10 +10,11 @@
     Badge
   } from 'flowbite-svelte';
   import { must, read } from '$lib/realm';
+  import { quorumReached, votesForQuorum } from '$lib/utils/quorum';
 
   let id = $page.params.id;
   let organizationId = $page.url.searchParams.get('org');
-  let proposalData = null;
+  let proposalData: any = null; // what proposal_get returns, as this page reshapes it
   let error = null;
   let mounted = false;
 
@@ -56,12 +57,14 @@
     
     const yay = proposal.vote_counts.Yay || 0;
     const nay = proposal.vote_counts.Nay || 0;
+    const abstain = proposal.vote_counts.Abstain || 0;
     const total = yay + nay;
     
-    if (total === 0) return "No votes cast";
+    if (total + abstain === 0) return "No votes cast";
     
-    const approval_rate = (yay / total) * 100;
-    const quorum_met = total >= (proposal.quorum || 0);
+    const approval_rate = total ? (yay / total) * 100 : 0;
+    // As the realm counts it: every vote cast, abstentions included, against the quorum of the eligible voters.
+    const quorum_met = quorumReached(total + abstain, proposal.quorum_base, proposal.quorum_ratio || 0);
     
     if (!quorum_met) return `Pending (${Math.round(approval_rate)}% approval, quorum not met)`;
     if (approval_rate >= 50) return `Likely to pass (${Math.round(approval_rate)}% approval)`;
@@ -171,16 +174,17 @@
     rejectionCount: proposalData?.vote_counts?.Nay || 0,
     abstainCount: proposalData?.vote_counts?.Abstain || 0,
     nullVoteCount: proposalData?.vote_counts?.Null || 0,
-    quorum: proposalData?.quorum || 0,
+    quorumRatio: proposalData?.quorum_ratio || 0,
+    quorumBase: proposalData?.quorum_base || 0,
   };
 
   $: console.log('Vote stats:', voteStats);
 
-  $: quorumRequired = voteStats.quorum > 0 ? 
-    (voteStats.totalVotePower * (voteStats.quorum / 100)) : 0;
+  $: votesCast = voteStats.approvalCount + voteStats.rejectionCount + voteStats.abstainCount;
 
-  $: quorumProgress = quorumRequired > 0 ? 
-    ((voteStats.approvalCount + voteStats.rejectionCount) / quorumRequired) * 100 : 0;
+  $: quorumRequired = voteStats.quorumRatio > 0 ? votesForQuorum(voteStats.quorumRatio, voteStats.quorumBase) : 0;
+
+  $: quorumProgress = quorumRequired > 0 ? (votesCast / quorumRequired) * 100 : 0;
 
   $: approvalProgress = voteStats.totalVotePower > 0 ? 
     (voteStats.approvalCount / voteStats.totalVotePower) * 100 : 0;
@@ -188,8 +192,7 @@
   $: rejectionProgress = voteStats.totalVotePower > 0 ? 
     (voteStats.rejectionCount / voteStats.totalVotePower) * 100 : 0;
 
-  $: quorumNeeded = quorumRequired - 
-    (voteStats.approvalCount + voteStats.rejectionCount);
+  $: quorumNeeded = quorumRequired - votesCast;
 
 
   async function loadProposalData() {
@@ -206,6 +209,9 @@
         author: p.proposer,
         deadline: p.deadline * 1000,
         quorum: p.quorum / 1_000_000, // the realm counts ratios in hundred-millionths; here a percentage, decimals kept
+        quorum_ratio: p.quorum,
+        // What the quorum is a share of: the eligible voters, or the policy's seats where a department counts the votes cast.
+        quorum_base: p.majority_of_cast ? (p.tally?.seats ?? eligible) : eligible,
         tokens_total: eligible,
         vote_counts: { Yay: tally.yes, Nay: tally.no, Abstain: tally.abstain }
       };
@@ -380,7 +386,7 @@
                 Approve ({voteStats.approvalCount} votes)
               </span>
               <span class="text-sm font-medium text-green-700 dark:text-green-400">
-                {voteStats.approvalCount} tokens ({Math.round(approvalProgress)}%)
+                {voteStats.approvalCount} votes ({Math.round(approvalProgress)}%)
               </span>
             </div>
             <div class="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
@@ -397,7 +403,7 @@
                 Reject ({voteStats.rejectionCount} votes)
               </span>
               <span class="text-sm font-medium text-red-700 dark:text-red-400">
-                {voteStats.rejectionCount} tokens ({Math.round(rejectionProgress)}%)
+                {voteStats.rejectionCount} votes ({Math.round(rejectionProgress)}%)
               </span>
             </div>
             <div class="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
@@ -414,7 +420,7 @@
                 Abstain ({voteStats.abstainCount} votes)
               </span>
               <span class="text-sm font-medium text-yellow-700 dark:text-yellow-400">
-                {voteStats.abstainCount} tokens ({Math.round((voteStats.abstainCount / Math.max(voteStats.totalVotePower, 1)) * 100)}%)
+                {voteStats.abstainCount} votes ({Math.round((voteStats.abstainCount / Math.max(voteStats.totalVotePower, 1)) * 100)}%)
               </span>
             </div>
             <div class="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
@@ -431,7 +437,7 @@
                 Null Vote ({voteStats.nullVoteCount} votes)
               </span>
               <span class="text-sm font-medium text-gray-700 dark:text-gray-400">
-                {voteStats.nullVoteCount} tokens ({Math.round((voteStats.nullVoteCount / Math.max(voteStats.totalVotePower, 1)) * 100)}%)
+                {voteStats.nullVoteCount} votes ({Math.round((voteStats.nullVoteCount / Math.max(voteStats.totalVotePower, 1)) * 100)}%)
               </span>
             </div>
             <div class="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
@@ -448,7 +454,7 @@
                 Quorum Progress
               </span>
               <span class="text-sm font-medium text-blue-700 dark:text-blue-400">
-                {voteStats.approvalCount + voteStats.rejectionCount} / {Math.ceil(quorumRequired)} tokens needed
+                {votesCast} / {quorumRequired} votes needed
               </span>
             </div>
             <div class="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
@@ -458,7 +464,7 @@
             </div>
             {#if quorumNeeded > 0}
               <p class="text-sm text-gray-600 mt-1">
-                {Math.ceil(quorumNeeded)} more tokens needed for quorum
+                {quorumNeeded} more votes needed for quorum
               </p>
             {:else if proposalData.status !== 'Approved'}
               <p class="text-sm text-green-600 mt-1">

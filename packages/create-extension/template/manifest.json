@@ -1,6 +1,7 @@
 {
   "name": "__EXTENSION_ID__",
   "version": "1.0.0",
+  "backend": true,
   "description": "__EXTENSION_DESCRIPTION__",
   "author": "",
   "runtime": "sandboxed",
@@ -26,5 +27,6 @@
     "functions": {
       "greet": "member"
     }
-  }
+  },
+  "operations": []
 }

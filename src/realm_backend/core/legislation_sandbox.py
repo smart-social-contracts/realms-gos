@@ -3,7 +3,7 @@
 core.legislation spawns one subinterpreter per active layered codex with this file's text as its program (plus
 ``LIBRARY``, the sources of ``realms.legislation``, appended by the realm) and calls the functions below with plain
 data: ``setup`` installs the library and builds an empty ``Codex``, ``load`` adds one chapter, ``finish`` runs the
-install checks; ``views`` is the install's report and ``cedar`` the Cedar the forbids become, over GGG's fact schema
+install checks; ``views`` is the install's report and ``forbids`` the forbids bound to GGG's fact schema, as data
 (``ggg_facts``, which the realm appends to the library's sources); ``guard``, ``hook_subject_matters`` with ``hook``,
 and ``compute`` answer for a GGG operation. The only way out is ``rpc``: ``ggg_read`` for the read-only view of GGG's
 entities that chapters import, and ``local_day`` for the realm's local day of a timestamp.
@@ -17,8 +17,7 @@ import sys
 
 # "codex": the Codex; "files": the chapter files loaded; "ready": the load is complete; "entities": the names of the
 # entities a chapter reads; "decimals": the token a compute_ call works in, while it runs (the Money views carry it);
-# "forbids": the codex's bound forbids, once `cedar` has made them.
-STATE = {"ready": False, "entities": (), "decimals": None}
+STATE = {"ready": False, "entities": (), "decimals": None, "rounding": 2}
 # The argument of a compute_<op> that names the row the operation is about, as "<Entity>:<id>": the chapter is given
 # the view ``ggg.<Entity>.get(id)`` gives of that row, not the reference.
 SUBJECTS = {"tax_assess": "subject"}
@@ -58,7 +57,8 @@ def ggg_module(entities, money):
         __slots__ = ("__kind__", "__data__")
 
         def __init__(self, kind, data):
-            amounts = {f: Money(data[f], STATE["decimals"]) for f in money.get(kind, ()) if data[f] is not None}
+            amounts = {f: Money(data[f], STATE["decimals"], STATE["rounding"]) for f in money.get(kind, ())
+                       if data[f] is not None}
             object.__setattr__(self, "__kind__", kind)
             object.__setattr__(self, "__data__", freeze({**data, **amounts}))
 
@@ -68,6 +68,9 @@ def ggg_module(entities, money):
             return self.__data__[name]
 
         def __setattr__(self, name, value):
+            raise LegislationError("GGG's entities are read-only in a chapter")
+
+        def __delattr__(self, name):
             raise LegislationError("GGG's entities are read-only in a chapter")
 
         def __repr__(self):
@@ -82,6 +85,9 @@ def ggg_module(entities, money):
             object.__setattr__(self, "__kind__", kind)
 
         def __setattr__(self, name, value):
+            raise LegislationError("GGG's entities are read-only in a chapter")
+
+        def __delattr__(self, name):
             raise LegislationError("GGG's entities are read-only in a chapter")
 
         def get(self, id):
@@ -117,9 +123,10 @@ def ggg_module(entities, money):
     return module
 
 
-def setup(operations, layers, realm, calendars, entities, money):
+def setup(operations, layers, realm, calendars, entities, money, installed=False):
     """An empty codex of ``layers`` with its calendars, ready to load chapters into. Installs the library first when
-    the realm appended its sources (``LIBRARY``); on a laptop the library is importable as it is."""
+    the realm appended its sources (``LIBRARY``); on a laptop the library is importable as it is. ``installed``: the
+    chapters passed an install's checks already (realms.legislation's ``Codex``)."""
     sources = globals().get("LIBRARY")
     if sources:
         sys.meta_path.insert(0, Finder({name: tuple(v) for name, v in sources.items()}))
@@ -127,7 +134,8 @@ def setup(operations, layers, realm, calendars, entities, money):
     from realms.legislation.errors import LegislationError
 
     try:
-        codex = Codex(layers, realm=realm, operations=operations, modules={"ggg": ggg_module(entities, money)})
+        codex = Codex(layers, realm=realm, operations=operations, modules={"ggg": ggg_module(entities, money)},
+                      installed=installed)
         for source, data in calendars:
             codex.calendar_layer(source, data)
     except LegislationError as e:
@@ -163,6 +171,11 @@ def finish():
     return {"ok": True, "subject_matters": sorted(STATE["codex"].chapters)}
 
 
+def ignored():
+    """The guards the loaded codex holds that never run: each ``{file, method, error}``."""
+    return {"ok": True, "ignored": STATE["codex"].ignored}
+
+
 def views():
     """The flattened view of every subject matter (§5.9)."""
     from realms.legislation.view import flatten
@@ -183,41 +196,41 @@ def readable(facts, secret):
     return out
 
 
-def cedar(secret):
-    """The Cedar of every forbid, settings folded (§5.8): the policy text and nothing else, as the realm builds the
-    schema and the fact types it validates them against itself (core.legislation). A codex without forbids is none of
-    it, and costs nothing: GGG's fact schema is only read for one that holds a forbid."""
+def forbids(secret):
+    """Every forbid, bound to this realm's settings and GGG's fact schema (§6), as plain data: the realm rebuilds and
+    checks them itself, against its own fact schema (core.legislation). A codex without forbids has none, and costs
+    nothing: GGG's fact schema is only read for one that holds a forbid."""
     codex = STATE["codex"]
     if not codex.has_forbids():
-        return {"ok": True, "cedar": ""}
+        return {"ok": True, "forbids": []}
     from ggg_facts import FACTS
-    from realms.legislation import cedar as generator
+    from realms.legislation import binding
     from realms.legislation.errors import LegislationError
 
     try:
         codex.use_facts(readable(FACTS, secret))
-        bound = STATE["forbids"] = codex.forbids()
-        return {"ok": True, "cedar": generator.policies(bound)}
+        bound = codex.forbids()
+        binding.listing(bound)  # two forbids never share an id
+        return {"ok": True, "forbids": [f.data() for f in bound]}
     except LegislationError as e:
         return {"ok": False, "error": str(e)}
 
 
-def fired(action, facts):
-    """The forbids on Cedar ``action`` that refuse ``facts``, as ``{"id", "legislation"}``, for the reason a refusal
-    gives. The library evaluates a forbid in plain Python as Cedar does (§6 rule 7, which its tests check), so the
-    realm's engine is not asked again; a forbid it cannot evaluate here is left out."""
-    out = []
-    for forbid in STATE.get("forbids", ()):
-        try:
-            if action in forbid.actions and forbid.evaluate(facts):
-                out.append({"id": forbid.id, "legislation": forbid.legislation})
-        except Exception:  # a reason is a courtesy: the refusal stands without it
-            continue
-    return out
-
-
 def context(now, approvals):
-    return STATE["codex"].context(now, approvals, local_day=lambda at: rpc("local_day", at=at))  # noqa: F821
+    ctx = STATE["codex"].context(
+        now, approvals, local_day=lambda at: rpc("local_day", at=at),  # noqa: F821
+        read=lambda op, args: rpc("realm_read", op=op, args=args, by=acts_by(ctx.running)))  # noqa: F821
+    return ctx
+
+
+def acts_by(subject_matters):
+    """The operations that the setting ``acts`` of each of the ``subject_matters`` lists (none when it is no list of names)."""
+    def acts(subject_matter):
+        member = STATE["codex"].resolved(subject_matter).__members__.get("acts")
+        value = member.value if member is not None and member.kind == "setting" else ()
+        return [n for n in value if type(n) is str] if type(value) in (list, tuple) else []
+
+    return {name: acts(name) for name in subject_matters}
 
 
 def subject_matters_with(name):
@@ -293,14 +306,16 @@ def guard(op, args, now, approvals):
 
 
 def hook_subject_matters(op):
-    """The subject matters whose chapter defines ``on_<op>``, by name, each with its chapter files top to bottom."""
-    return [{"subject_matter": subject_matter, "files": files_of(subject_matter)}
-            for subject_matter in subject_matters_with(f"on_{op}")]
+    """The subject matters whose chapter defines ``on_<op>``, by name, each with its chapter files top to bottom and its
+    ``acts``."""
+    return [{"subject_matter": name, "files": files_of(name), "acts": acts}
+            for name, acts in acts_by(subject_matters_with(f"on_{op}")).items()]
 
 
 def hook(op, subject_matter, event, now, approvals):
     """One subject matter's ``on_<op>`` with GGG's event and an effects queue of its own, as one sandbox call. Returns
-    ``{"effects": [[op, args], ...]}``, or ``error`` and ``chapter``."""
+    ``{"effects": [[op, args], ...], "by": [...]}``, with the ``acts`` of the subject matters that were running when each
+    effect was queued, or ``error`` and ``chapter``."""
     from realms.legislation.context import Event
 
     codex, name, ctx = STATE["codex"], f"on_{op}", context(now, approvals)
@@ -311,10 +326,32 @@ def hook(op, subject_matter, event, now, approvals):
             raise problem(f"{name} queued an effect whose arguments are not plain data")
     except Exception as e:
         return failure(e)
-    return {"effects": ctx.effects.queued}
+    return {"effects": ctx.effects.queued, "by": [acts_by(names) for names in ctx.effects.by]}
 
 
-def compute(op, kwargs, now, approvals, decimals=None):
+def ask(subject_matter, method, change):
+    """What ``method``, a public method of ``subject_matter``, says of ``change`` (a record, read as ``Args``): the update
+    rules of the realm's own layer (§7.1). ``{"answer"}`` is True, False or the reason of a ``self.deny``."""
+    from realms.legislation.context import Args, Denial
+
+    codex, ctx = STATE["codex"], context(change["now"], [])
+    try:
+        member = codex.resolved(subject_matter).__members__.get(method)
+        if member is None or member.kind != "helper" or method.startswith("_"):
+            raise problem(f"{subject_matter} has no method {method} to ask")
+        answer = getattr(codex.instance(subject_matter, ctx), method)(Args(change))
+        if ctx.effects.queued:
+            raise problem(f"{method} queued an effect: it only answers")
+        if isinstance(answer, Denial):
+            answer = answer.reason
+        if type(answer) not in (bool, str):
+            raise problem(f"{method} returned {type(answer).__name__}: it answers True, False or self.deny(reason)")
+    except Exception as e:
+        return failure(e)
+    return {"answer": answer}
+
+
+def compute(op, kwargs, now, approvals, decimals=None, rounding=2):
     """The one subject matter's ``compute_<op>`` with ``kwargs`` (dicts as ``Args``; the row an operation is about,
     ``SUBJECTS``, as its view). ``decimals`` is the token the answer is in, which the ``Money`` of every view read
     during the call carries. Returns ``{"found": False}`` when no chapter defines it, else
@@ -329,7 +366,7 @@ def compute(op, kwargs, now, approvals, decimals=None):
         return {**outcome, "error": f"{name} is defined in {', '.join(found)}: one subject matter answers a compute",
                 "chapter": None}
     ctx = context(now, approvals)
-    STATE["decimals"] = decimals
+    STATE["decimals"], STATE["rounding"] = decimals, rounding
     try:
         from realms.legislation.context import plain
 
@@ -346,7 +383,7 @@ def compute(op, kwargs, now, approvals, decimals=None):
     else:
         outcome["result"] = result
     finally:
-        STATE["decimals"] = None
+        STATE["decimals"], STATE["rounding"] = None, 2
     return outcome
 
 

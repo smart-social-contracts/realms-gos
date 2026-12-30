@@ -76,7 +76,7 @@ def launch(realm, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     for member in (people["alice"], people["bob"]):
         ok(realm, "realm_join", member)
     ok(realm, "proposal_create", people["bob"], title="Bike lane")

@@ -1,6 +1,6 @@
 {
   "engines": {
-    "node": ">=16.0.0",
+    "node": ">=22",
     "npm": ">=7.0.0"
   },
   "name": "realms",
@@ -11,7 +11,7 @@
     "test": "npm test --workspaces --if-present",
     "build:all": "npm run build --workspaces --if-present",
     "prebuild:all": "npm run prebuild --workspaces --if-present",
-    "build": "node -e \"console.log('root build is a no-op (dfx post-build shim); use npm run build:all')\""
+    "build": "node -e \"console.log('root build is a no-op; use npm run build:all')\""
   },
   "type": "module",
   "workspaces": [
@@ -19,25 +19,22 @@
     "packages/extension-bridge",
     "packages/extension-ui",
     "src/realm_frontend",
-    "src/marketplace_frontend",
-    "src/platform_dashboard_frontend"
+    "src/marketplace_frontend"
   ],
   "dependencies": {
-    "@dfinity/agent": "^3.4.3",
-    "@dfinity/auth-client": "^3.4.3",
-    "@dfinity/candid": "^3.4.3",
-    "@dfinity/identity": "^3.4.3",
-    "@dfinity/principal": "^3.4.3",
+    "@icp-sdk/core": "6.1.1",
     "svelte-markdown": "^0.4.1"
   },
   "devDependencies": {
     "@sveltejs/kit": "^2.27.0"
   },
   "overrides": {
+    "@icp-sdk/signer": "6.1.0",
     "rollup": "^4.59.0",
     "esbuild": "0.21.5",
     "flatted": "^3.4.2",
     "immutable": "^5.1.6",
+    "maplibre-gl": "^5.24.1",
     "vite": {
       "esbuild": "0.21.5",
       "rollup": "^4.59.0"

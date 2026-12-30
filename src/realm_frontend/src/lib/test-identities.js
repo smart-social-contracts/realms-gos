@@ -12,14 +12,14 @@
  *   - globalThis.__TEST_IDENTITY_PEms = string[] — PEM strings (or base64) used
  *     for login at that index instead of the deterministic seed.
  *
- * Reference roster (indices 0–9): config/deterministic-test-identity-principals.json
+ * Reference roster (indices 0–9): tests/fixtures/test-identities/deterministic-test-identity-principals.json
  *
  * The Ed25519 seed machinery is compiled out of production bundles
  * (__REALMS_TEST_BUILD__ === false).
  */
 
-import { Ed25519KeyIdentity } from '@dfinity/identity';
-import { Secp256k1KeyIdentity } from '@dfinity/identity-secp256k1';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { Secp256k1KeyIdentity } from '@icp-sdk/core/identity/secp256k1';
 
 /** Scanned by scripts/check_frontend_variant.py — test builds only. */
 export const TEST_BUILD_AUTH_SENTINEL = __REALMS_TEST_BUILD__
@@ -31,8 +31,6 @@ export const TEST_IDENTITY_MAGIC = __REALMS_TEST_BUILD__ ? [0xed, 0x57] : [];
 export const TEST_IDENTITY_FIXED_PICKER_MAX_INDEX = 1;
 /** @deprecated alias for fixed picker cards */
 export const TEST_IDENTITY_PICKER_MAX_INDEX = TEST_IDENTITY_FIXED_PICKER_MAX_INDEX;
-/** Highest index for programmatic use (E2E may use more). */
-export const DEFAULT_TEST_IDENTITY_MAX_INDEX = 8;
 /** Highest supported identity index (human Identity number = index + 1). */
 export const TEST_IDENTITY_MAX_INDEX = 0xffffffff;
 

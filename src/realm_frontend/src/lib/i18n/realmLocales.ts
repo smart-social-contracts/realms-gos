@@ -10,8 +10,6 @@ export const LOCALE_CATALOG = [
 	{ id: 'ca-valencia', name: 'Valencià' }
 ] as const;
 
-export type CatalogLocaleId = (typeof LOCALE_CATALOG)[number]['id'];
-
 export const CATALOG_IDS: readonly string[] = LOCALE_CATALOG.map((item) => item.id);
 
 const CATALOG_ID_SET = new Set<string>(CATALOG_IDS);
@@ -21,10 +19,6 @@ export const FALLBACK_LOCALE = 'en';
 
 export function localeLabel(id: string): string {
 	return LOCALE_CATALOG.find((item) => item.id === id)?.name ?? id;
-}
-
-export function isCatalogLocale(id: string): boolean {
-	return CATALOG_ID_SET.has(id);
 }
 
 export function normalizeLanguages(

@@ -53,7 +53,7 @@ def launched(wasm, people, image=""):
        welcome_message="Welcome", open_registration=True)
     ok(realm, "setup_step", founder, step="branding", logo_url=image, background_image_url=image,
        primary_color="#1E6B52")
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     return realm
 
 
@@ -141,6 +141,54 @@ def test_the_canisters_json_refuses_a_keyword_it_does_not_honour(full):
     code = ("import json\nfor call in (lambda: json.loads('{}', object_hook=None), lambda: json.dumps({}, cls=None)):\n"
             "    try:\n        call()\n    except TypeError:\n        print('refused')")
     assert run(full, code).split() == ["refused", "refused"]
+
+
+# Texts the realm reads with ``strict`` and ``parse_constant``/``parse_float`` (core.change_list.read_json), and what
+# CPython's json, which the tests run on, makes of each: the canister must give the same.
+STRICT = ['{"a": 1} tail', '{"a": "line\nbreak"}', '["tab\tin"]', ' {"a": [1.5, 2e3, -0.0]} \n', '[NaN]', '[1e400]',
+          '{"kind": "realms-gos/package", "format": 1}']
+READ = f'''
+import json
+out = []
+def constant(name):
+    raise LookupError("constant " + name)
+def finite(lexeme):
+    value = float(lexeme)
+    if value != value or value in (float("inf"), float("-inf")):
+        raise LookupError("number " + lexeme)
+    return value
+for text in {STRICT!r}:
+    for strict in (True, False):
+        try:
+            out.append(["read", repr(json.loads(text, strict=strict, parse_constant=constant, parse_float=finite))])
+        except json.JSONDecodeError as e:
+            out.append(["refused", e.msg, e.pos])
+        except LookupError as e:
+            out.append(["refused", str(e)])
+print(json.dumps(out))
+'''
+
+
+def what_cpython_reads(strict_default):
+    """What READ prints under CPython's json; ``strict_default``: what the canister's own default (lenient) reads in
+    place of CPython's strict=False, which still refuses data after the value."""
+    import io
+    from contextlib import redirect_stdout
+
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        exec(READ, {})
+    out = json.loads(buffer.getvalue())
+    for i, text in enumerate(STRICT):  # strict=False: a control character is read by both; extra data only by the stub
+        if text.startswith('{"a": 1} tail'):
+            out[2 * i + 1] = strict_default
+    return out
+
+
+def test_the_canisters_json_reads_with_strict_parse_constant_and_parse_float_as_cpythons(full):
+    """core.change_list.read_json passes all three: the canister refuses what CPython's json refuses, at the same
+    place, and reads the rest the same."""
+    assert json.loads(run(full, READ)) == what_cpython_reads(["read", "{'a': 1}"])
 
 
 # What the stub writes, which the canister's dumps must write byte for byte. The text is made on the host, with

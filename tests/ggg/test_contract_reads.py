@@ -5,7 +5,7 @@ import fake_chain
 import world
 from ggg import Tender
 from kit import call, ok
-from test_contract_amend import JAN_2026, bike_lane, spread
+from test_contract_amend import bike_lane, spread
 from test_framework_contracts import PARTIES, framework
 from test_spending import ICRC1, TOO_OLD, fund_roads_with_budget, pay
 from test_treasury import ledger_ok
@@ -26,9 +26,9 @@ def test_the_contracts_are_listed_a_page_at_a_time_and_by_status():
     everything = ok("contract_list", "bob")
     assert ids(everything) == [first, second, third] and everything["next"] is None
     lane = everything["contracts"][0]
-    assert (lane["title"], lane["value"], lane["symbol"], lane["status"], lane["lot"]) == ("Bike lane works", 50_000, "REALM", "active", "")
-    assert lane["split"] == spread(("FY2026", 30_000), ("FY2027", 20_000)) and lane["framework"] is None
-    assert lane["starts_at"] == JAN_2026 and lane["parties"] == ["Organization:buildco"]
+    assert (lane["title"], lane["value"], lane["symbol"], lane["status"], lane["lot"]) == ("Bike lane works", "50000", "REALM", "active", "")
+    assert lane["split"] == spread(("FY2026", "30000"), ("FY2027", "20000")) and lane["framework"] is None
+    assert lane["starts_at"] == "2026-01-01" and lane["parties"] == ["Organization:buildco"]
     assert everything["contracts"][1]["framework"] == framework(winners=["buildco"])
 
     assert ids(ok("contract_list", "bob", status="terminated")) == [second]
@@ -43,7 +43,9 @@ def test_a_contract_read_names_the_department_that_governs_its_amendment_and_whe
     Tender(id="T-5", title="Bike lane", requester=depts["Infrastructure"])
     from_tender, other = bike_lane(tender="T-5"), bike_lane()
     shown = ok("contract_get", "bob", contract=from_tender)
-    assert (shown["governed_by"], shown["needs_vote"]) == ("Infrastructure", False)
+    assert (shown["governed_by"], shown["needs_vote"]) == ("Infrastructure", True)  # bob holds no seat of it
+    world.seat("infrastructure.contracts", "carla", depts["Infrastructure"], "contract.amend")
+    assert ok("contract_get", "carla", contract=from_tender)["needs_vote"] is False  # one of its seats decides at 1 of 1
     assert ok("contract_get", "bob", contract=other)["governed_by"] == "Administration"
 
     world.policy(depts["Infrastructure"], 1, 2)

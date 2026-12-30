@@ -5,7 +5,7 @@ from core.db import Json, Row
 
 class Notification(Row):
     __alias__ = "id"
-    __version__ = 2  # 2: translations
+    __version__ = 3  # 2: translations; 3: sent_as
     id = String()
     recipient = String(indexed=True)  # "User:alice", "Department:health", "Organization:clinic-b"
     topic = String(default="")
@@ -13,6 +13,7 @@ class Notification(Row):
     body = String(default="")
     href = String(default="")
     sender = String(default="")
+    sent_as = String(default="")  # "Department:<id>" or "Organization:<id>": the seat its sender sent it from
     visibility = String(default="private")
     read_by = Json([])
     at = Integer(default=0)
@@ -21,4 +22,5 @@ class Notification(Row):
     @classmethod
     def migrate(cls, obj, from_version, to_version):
         obj.setdefault("translations", [])  # a Json field the row lacks would read as the text of its default
+        obj.setdefault("sent_as", "")
         return obj

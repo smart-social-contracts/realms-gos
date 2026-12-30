@@ -63,6 +63,9 @@ observer.observe(document.body);
 - At most 10 calls in flight; messages up to 256 KB.
 - The iframe has an opaque origin: no cookies, no `localStorage` shared with the realm, no access to
   the parent page. It never holds the user's signing identity.
+- The page loads only files of its own package: scripts, styles, fonts and images (`data:` and `blob:` images too, inline
+  styles too). It has no `fetch`, socket, frame, plugin or form: bundle everything it needs, and reach the realm through
+  the bridge. It cannot navigate itself to another site.
 
 ## Developing
 

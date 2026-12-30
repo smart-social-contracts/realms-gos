@@ -22,18 +22,20 @@ out of the box.
 
 ## Try it
 
-You need Python 3.8+ with [pipx](https://pipx.pypa.io/), and Node.js 20+ with npm (`realms local`
+You need Python 3.8+ with [pipx](https://pipx.pypa.io/), and Node.js 22+ with npm (`realms local`
 installs [icp-cli](https://github.com/dfinity/icp-cli) through npm the first time). The PyPI
 package is `realms-gos`; the package named `realms` is unrelated.
 
 ```bash
 pipx install --pip-args=--pre realms-gos
-realms local start        # a realm, a file registry and the web UI, on your machine
-realms local status       # the URLs
+realms local start --codex agora    # a realm governed by Agora, on your machine
 ```
 
-[Getting started](docs/getting-started.md) continues from there: publish a codex and extensions,
-launch the realm and call its operations.
+It ends with an address to open and an invitation code that joins one person as an administrator, within a day.
+`--codex` takes any [first-party codex](https://github.com/smart-social-contracts/realms-codices) or a folder of your
+own. The realm's founder is the local identity, which controls its canisters: `--founder <principal>` names another, as
+[Getting started](docs/getting-started.md) explains.
+[Getting started](docs/getting-started.md) goes on from there, also with a realm you set up step by step.
 
 ## Documentation
 
@@ -41,7 +43,7 @@ All documentation is in [`docs/`](docs/README.md):
 
 | | |
 |---|---|
-| [Architecture](docs/architecture/README.md) | Canisters, operations, Cedar, sandboxing, governance, federation, trust |
+| [Architecture](docs/architecture/README.md) | Canisters, operations, authorization, sandboxing, governance, federation, trust |
 | [Design choices](docs/architecture/design-choices.md) | The criteria behind the design |
 | [GGG](docs/ggg/README.md) | The standard: every entity, operation and rule |
 | [Extensions](docs/extensions/README.md) | Build, test and publish an extension |
@@ -63,7 +65,6 @@ All documentation is in [`docs/`](docs/README.md):
 | [`extensions/`](https://github.com/smart-social-contracts/realms-extensions), [`codices/`](https://github.com/smart-social-contracts/realms-codices) | First-party extensions and codices (submodules) |
 | [`ggg/`](https://github.com/smart-social-contracts/ggg) | The GGG standard (submodule) |
 | [`tests/ggg`](tests/ggg) | The backend's tests |
-| [`website/`](website) | The [realmsgos.org](https://realmsgos.org) site |
 
 Realms that people create are deployed by
 [gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service); the product

@@ -9,7 +9,7 @@ import json
 
 import pytest
 from ic.candid import Types
-from pic import Canister
+from pic import Canister, day
 
 ATTRIBUTE = Types.Record({
     "id": Types.Text, "human": Types.Text, "kind": Types.Text, "value": Types.Text, "issuer": Types.Text,
@@ -25,11 +25,11 @@ VALUE.fill(Types.Variant({"Nat": Types.Nat, "Int": Types.Int, "Text": Types.Text
                           "Array": Types.Vec(VALUE), "Map": Types.Vec(Types.Tuple(Types.Text, VALUE))}))
 PUBLISHED = Types.Record({"ref": Types.Text, "hash": Types.Text})
 DOCUMENT = Types.Record({
-    "id": Types.Text, "department": Types.Text, "title": Types.Text, "kind": Types.Opt(Types.Text),
+    "id": Types.Text, "department": Types.Opt(Types.Text), "title": Types.Text, "kind": Types.Opt(Types.Text),
     "languages": Types.Vec(Types.Text), "ref": Types.Text, "hash": Types.Text, "author": Types.Principal,
     "at": Types.Nat64, "facts": VALUE, "public": Types.Opt(PUBLISHED),
     "publications": Types.Vec(Types.Record({"journal": Types.Text, "dispatch": Types.Text,
-                                            "published_at": Types.Opt(Types.Nat64), "ref": Types.Opt(Types.Text)}))})
+                                            "published_at": Types.Opt(Types.Text), "ref": Types.Opt(Types.Text)}))})
 ENVELOPE = Types.Record({"id": Types.Text, "scope": Types.Text, "principal": Types.Principal,
                          "wrapped_dek": Types.Vec(Types.Nat8), "granted_by": Types.Principal, "at": Types.Nat64})
 ACCESS = Types.Record({"document": DOCUMENT, "scope": Types.Text, "envelope": Types.Opt(ENVELOPE)})
@@ -87,14 +87,14 @@ def realm(wasm_of, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     ok(realm, "realm_join", alice, nickname="Alice")
     ok(realm, "department_create", ctl, department="Health")
     ok(realm, "profile_create", ctl, profile="inspector", allowed_to=["document.manage"])
     ok(realm, "position_create", ctl, department="Health", position="health.inspector", profile="inspector")
     ok(realm, "appoint", ctl, position="health.inspector", user=alice)
     ok(realm, "identity_submit", alice, kind="passport", issuer="ES", ref="vault:alice-passport")
-    ok(realm, "license_apply", alice, kind="professional")
+    ok(realm, "entitlement_apply", alice, kind="professional")
     ok(realm, "zone_set", alice, zone=CELL, name="Riverside", kind="residential")
     ok(realm, "document_store", alice, department="Health", title="Inspection report", languages=["en"],
        ref="inline:x", hash="sha256:ab12")
@@ -111,19 +111,33 @@ def test_rows_saved_before_these_fields_read_with_their_defaults(realm, people):
     assert ok(realm, "department_get", ctl, query=True, department="Health")["department"]["kind"] == ""
     doc = ok(realm, "document_get", alice, query=True, document="DOC-1")["document"]
     assert (doc["kind"], doc["languages"], doc["facts"], doc["public"], doc["publications"]) == ("", [], {}, None, [])
-    licence = ok(realm, "license_list", alice, query=True, holder=f"User:{alice}")["licenses"][0]
-    assert licence["id"] == "LIC-1" and licence.get("decision_due", 0) == 0
+    licence = ok(realm, "entitlement_list", alice, query=True, holder=f"User:{alice}")["entitlements"][0]
+    assert licence["id"] == "LIC-1" and licence.get("decision_due") is None  # a Date never set
     assert ok(realm, "identity_review", ctl, identity="ID-1", status="verified")["status"] == "verified"
     identity = stored(realm, "Identity", "ID-1")
     assert (identity.get("category", ""), identity.get("expires_at", 0), identity["status"]) == ("", 0, "verified")
 
 
 def test_an_old_home_cell_is_a_cell_and_not_a_zone_of_the_realm(realm, people):
-    ctl, alice = people["ctl"], people["alice"]
-    assert "home cell" in realm.call("zone_define", {"zone": CELL, "name": "x", "kind": "district"}, sender=ctl)["error"]
+    """alice's home cell, saved by a release before zones were defined, is hers: no zone of the realm, listed to her
+    alone and counted nowhere. A realm that defines a zone under its id takes it over clean, as it has since f4f065fa
+    (api.assets.define_zone): nothing alice wrote on it stays, nobody has it as their home, and she is told."""
+    ctl, founder, alice = people["ctl"], people["founder"], people["alice"]
     assert realm.call("user_edit", {"user": alice, "home_zone": CELL}, sender=ctl)["kind"] == "invalid_argument"
     cells = {z["id"]: z for z in ok(realm, "land_map", alice, query=True)["zones"]}
-    assert cells[CELL]["population"] == 0
+    assert (cells[CELL]["defined"], cells[CELL]["population"]) == (False, 0)  # hers, and no zone of the realm
+    for who in (founder, ctl, None):  # another member, a controller, the anonymous caller
+        seen = realm.call("land_map", {}, sender=who, query=True)
+        assert CELL not in [z["id"] for z in seen.get("zones", [])], seen  # another member's cell is never listed
+    told = len(ok(realm, "notification_list", alice, query=True)["notifications"])
+    ok(realm, "zone_define", ctl, zone=CELL, name="Old town", kind="district")
+    row = stored(realm, "Zone", CELL)
+    assert (row["defined"], row["user"], row["metadata"], row["population"], row["name"], row["kind"]) == \
+        (True, "", {}, 0, "Old town", "district")  # the realm's zone, clean: nobody's home, nothing of alice's
+    shown = {z["id"]: z for z in ok(realm, "land_map", founder, query=True)["zones"]}
+    assert (shown[CELL]["defined"], shown[CELL]["population"]) == (True, 0)
+    titles = [n["title"] for n in ok(realm, "notification_list", alice, query=True)["notifications"][told:]]
+    assert titles == ["Your home cell is now a zone of the realm"]
 
 
 def test_home_zone_is_set_at_join_and_by_user_edit_and_the_population_follows(realm, people):
@@ -191,12 +205,12 @@ def test_a_licence_application_is_dated_by_its_procedure_and_working_days_fail_c
     ctl, alice = people["ctl"], people["alice"]
     ok(realm, "procedure_define", ctl, kind="business", initiated_by="the applicant", silence="positive",
        decision_deadline={"count": 1, "unit": "day"})
-    ok(realm, "license_apply", alice, kind="business")
-    licences = ok(realm, "license_list", alice, query=True, holder=f"User:{alice}", kind="business")["licenses"]
+    ok(realm, "entitlement_apply", alice, kind="business")
+    licences = ok(realm, "entitlement_list", alice, query=True, holder=f"User:{alice}", kind="business")["entitlements"]
     applied = stored(realm, "License", licences[0]["id"])["applied_at"]
-    # one day from the day of the application, and that day counts in full: the second midnight after it, in UTC
-    assert licences[0]["decision_due"] == (applied // 86400 + 2) * 86400
+    # one day from the day of the application, and that day counts in full: due by the end of the next day, in UTC
+    assert licences[0]["decision_due"] == day((applied // 86400 + 1) * 86400)
     ok(realm, "procedure_define", ctl, kind="business", initiated_by="the applicant",
        decision_deadline={"count": 15, "unit": "working_day"})
-    refused = realm.call("license_apply", {"kind": "business"}, sender=alice)
+    refused = realm.call("entitlement_apply", {"kind": "business"}, sender=alice)
     assert not refused["ok"] and refused["kind"] == "unavailable", refused

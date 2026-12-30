@@ -9,7 +9,7 @@ from api import setup, tasks
 from core import op, poa
 from ggg import (Delegation, Event, Extension, PaymentAccount, PendingAction, Proposal, Task, TaskExecution, TaskSchedule,
                  Transfer, User, Vote)
-from kit import call, denied, fire_timers, later, ok, rows
+from kit import call, denied, fire_schedules, fire_timers, later, ok, rows
 from test_delegation_groups import finance_for_carla
 
 DAY = 86400
@@ -50,6 +50,12 @@ def prove_identity():
     return rpc("identity_submit", kind="passport")
 '''
 DECLARED = ["proposal_vote", "profile_update", "payment_account_add"]
+
+
+@pytest.fixture(autouse=True)
+def after_the_alpha(monkeypatch):
+    """The shell open to whoever holds ``shell.execute``."""
+    monkeypatch.setattr(setup, "ALPHA_RELEASE", False)
 
 
 def build():
@@ -130,7 +136,7 @@ def test_a_repeating_schedule_of_a_tied_task_is_armed_again_after_an_upgrade():
     fake_chain.state["timers"] = []
     setup.start()  # an upgrade drops the timers
     later(DAY)
-    fire_timers()
+    fire_schedules()
     assert [p.filed_under for p in rows(Proposal)] == [g]
 
 
@@ -156,16 +162,16 @@ def test_a_tied_task_whose_grant_has_ended_fires_no_more(ending):
     made("motions", [MOTION])
     as_carla("task_add_schedule", task="motions", run_at=fake_chain.now() + DAY, repeat_every=DAY)
     later(DAY)
-    fire_timers()
+    fire_schedules()
     assert Proposal.count() == 1 and not TaskSchedule["motions@1"].disabled
     end(ending, g)
     later(DAY)
-    fire_timers()
+    fire_schedules()
     assert Task["motions"].status == "failed" and TaskSchedule["motions@1"].disabled
     runs = TaskExecution.count()
     for _ in range(3):
         later(DAY)
-        fire_timers()
+        fire_schedules()
     assert TaskExecution.count() == runs and Proposal.count() == 1
     fake_chain.state["timers"] = []
     setup.start()  # nor is it armed again after an upgrade
@@ -304,7 +310,7 @@ def test_a_task_the_delegate_made_is_listed_with_its_grant():
 
 def test_an_old_grant_covers_none_of_the_operations_that_run_others():
     build()
-    Delegation(id="D-old", grantor="carla", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="carla", delegate="claude-conn", link="carla|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": ["task.create", "task.run", "shell.execute", "extension.call"]})
     calls = (("task_create", dict(name="t", steps=[MOTION])), ("task_run", dict(task="t")), ("shell", dict(expr="1")),
              ("extension_call", dict(extension="assistant", function="vote", args={})))

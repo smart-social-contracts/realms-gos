@@ -5,7 +5,7 @@ from api import codex, taxes
 import world
 from core.db import each
 from core.ratio import BASIS_POINT, PERCENT, RATE_MAX
-from ggg import Delegation, Department, Invoice, Land, Member, Proposal, TaxDeclaration, TaxPolicy, Token
+from ggg import Delegation, Department, Invoice, Land, Member, Proposal, TaxDeclaration, TaxPolicy, Token, Realm
 from kit import call, denied, ok
 from test_ratios import stored_as_version_1
 from test_treasury import balance_reply, setup_finance
@@ -64,6 +64,7 @@ def test_story_agora_taxes():
     assert TaxDeclaration[tax.reason.split(":")[1]].status == "settled"
 
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     brackets = [{"up_to": 50_000, "rate": 40 * BASIS_POINT}, {"up_to": None, "rate": 100 * BASIS_POINT}]
     raised = [{**PROPERTY, "facts": {**PROPERTY["facts"], "brackets": brackets}}]
     drafted = {"document": DOCUMENT, "taxes": raised}
@@ -182,7 +183,7 @@ def test_tax_declare_rules_and_delegation():
     assert "assessed by the realm" in call("tax_declare", "alice", period="2026", base="property", amount=1)["error"]
     assert "do not administer" in call("tax_declare", "alice", organization="clinic-b", period="2026",
                                        base="revenue", amount=1)["error"]
-    Delegation(id="d1", grantor="dr-ana", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="dr-ana", delegate="claude-conn", link="dr-ana|claude-conn", status="active",
                scope={"operations": ["tax.declare"]}, expires_at=fake_chain.now() + 3600)
     d = ok("tax_declare", "claude-conn", organization="clinic-b", period="2026-Q4", base="revenue", amount=50_000,
            on_behalf_of="dr-ana")
@@ -207,7 +208,8 @@ def test_a_member_reads_the_tax_policy_and_only_their_own_declarations():
     ok("tax_assess", "bob", period="2026")
     ok("tax_declare", "alice", period="2026-Q3", base="revenue", amount=100)
     seen = ok("tax_policy_view", "mallory")
-    assert (seen["policy"]["id"], seen["policy"]["document"], seen["policy"]["taxes"]) == (draft, DOCUMENT, TAXES)
+    in_json = [{**t, "amount": str(t["amount"])} if "amount" in t else t for t in TAXES]  # money as GGG writes it
+    assert (seen["policy"]["id"], seen["policy"]["document"], seen["policy"]["taxes"]) == (draft, DOCUMENT, in_json)
     assert seen["drafts"] == []
     assert [(d["base"], d["status"]) for d in seen["declarations"]] == [("residence", "assessed")]
 
@@ -252,7 +254,7 @@ def test_tax_policy_view_needs_a_signed_in_member():
 
 def codex_answering(answer, asked=None):
     """A ``codex.compute`` that answers every question with ``answer``, noting what it was asked."""
-    def compute(name, context, decimals=None):
+    def compute(name, context, decimals=None, rounding=2):
         if asked is not None:
             asked.append((name, context["entry"]["code"], context["subject"]))
         return answer
@@ -285,7 +287,7 @@ def test_tax_assess_passes_the_entry_and_the_subject_to_the_codex(monkeypatch):
     adopt_policy([RESIDENCE])
     seen = []
 
-    def compute(name, context, decimals=None):
+    def compute(name, context, decimals=None, rounding=2):
         seen.append((context, decimals))
         return [{"concept": "residence", "amount": 5}]
         yield
@@ -321,7 +323,7 @@ def codex_answering_by_subject(answers, billed_meanwhile=None):
     """A ``codex.compute`` that answers each subject as ``answers`` says (``None`` for those it lacks). Asked for
     ``billed_meanwhile``'s subject, it also files the declaration another call would have, as a call can between two
     answers."""
-    def compute(name, context, decimals=None):
+    def compute(name, context, decimals=None, rounding=2):
         if context["subject"] == billed_meanwhile:
             TaxDeclaration(id="TD-other", declarant="User:alice", period="2026", base="residence",
                            key="User:alice|residence|2026", status="settled")

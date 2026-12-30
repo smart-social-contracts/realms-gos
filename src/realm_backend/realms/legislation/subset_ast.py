@@ -19,13 +19,14 @@ from realms.legislation.subset import (
     NO_POWER,
     NO_STORE,
     SDK,
+    refuse_hidden,
     sdk_names,
 )
 
 MARKS = ("fixed", "extension", "overridable")
 # The built-ins §4 (rule 5) bans, with __import__, which the dunder rule refuses. A chapter does not get them, so a
 # call fails when it runs; the author is told at the line instead.
-BANNED_NAMES = ("exec", "eval", "compile", "globals", "locals", "setattr", "open")
+BANNED_NAMES = ("exec", "eval", "compile", "globals", "locals", "setattr", "delattr", "open")
 NO_PLAIN_BOOL = "use &, | and ~ in a forbid; see legislation/README.md"
 
 
@@ -506,9 +507,11 @@ class Check:
 
     def folded(self, node):
         """The string a constant expression of strings folds to: ``'a' + 'b'``, ``'ab' * 2`` or ``2 * 'ab'``, up to the
-        4096 characters the compiler folds. None for any other expression."""
+        4096 characters the compiler folds; bytes the same, read a byte a character. None for any other expression."""
         ast = self.ast
         if isinstance(node, ast.Constant):
+            if isinstance(node.value, bytes):
+                return node.value.decode("latin-1")
             return node.value if isinstance(node.value, str) else None
         if not isinstance(node, ast.BinOp):
             return None
@@ -542,6 +545,8 @@ class Check:
             self.refuse(node, f"{value!r}: {NO_FLOAT}")
         if isinstance(value, str):
             self.text(node, value)
+        if isinstance(value, bytes):  # read a byte a character, as the bytecode check reads it
+            self.text(node, value.decode("latin-1"))
 
     def text(self, node, value):
         """A string of the chapter, written or folded from constants."""
@@ -556,5 +561,7 @@ class Check:
 
 
 def check(text, file):
-    """Refuse the chapter ``text`` of ``file`` unless its syntax tree stays in the readable subset."""
+    """Refuse the chapter ``text`` of ``file`` unless it holds no character that shows as other than it is
+    (subset.HIDDEN_CHARACTERS) and its syntax tree stays in the readable subset."""
+    refuse_hidden(text, file)
     Check(text, file).run()

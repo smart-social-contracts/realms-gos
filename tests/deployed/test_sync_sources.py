@@ -72,7 +72,7 @@ LIST = Types.Record({"cursor": Types.Opt(Types.Text), "limit": Types.Opt(Types.N
 FOLLOWERS = Types.Record({"items": Types.Vec(FOLLOWER), "next": Types.Opt(Types.Text)})
 RELEASES = Types.Record({"items": Types.Vec(Types.Record({
     "source": Types.Text, "version": Types.Text, "published": Types.Nat64, "effective_from": Types.Nat64,
-    "commit": Types.Text, "chapters": Types.Vec(Types.Record({"domain": Types.Text, "checksum": Types.Text})),
+    "commit": Types.Text, "chapters": Types.Vec(Types.Record({"subject_matter": Types.Text, "checksum": Types.Text})),
     "calendar": Types.Opt(Types.Text)})), "next": Types.Opt(Types.Text)})
 
 
@@ -243,7 +243,7 @@ def test_a_source_publishes_a_release_and_its_record_lists_the_relayed_layers_to
     assert source.call("legislation_chapter", {"chapter": "sha256:" + "f" * 64}, query=True)["kind"] == "not_found"
     candid = source.ggg("ggg_legislation_releases", LIST, {"cursor": [], "limit": []}, RELEASES, people["mallory"], query=True)["Ok"]
     assert [(r["source"], r["version"]) for r in candid["items"]] == [("eu", "1.0.0"), ("x/source", "1.0.0")]
-    assert candid["items"][1]["chapters"] == [{"domain": "tax", "checksum": own}]
+    assert candid["items"][1]["chapters"] == [{"subject_matter": "tax", "checksum": own}]
     chapter = source.ggg("ggg_legislation_chapter", Types.Text, own, Types.Opt(Types.Vec(Types.Nat8)), people["mallory"], query=True)
     assert bytes(chapter["Ok"][0]) == b"town tax 1.0.0"
     assert source.ggg("ggg_legislation_chapter", Types.Text, "sha256:" + "f" * 64, Types.Opt(Types.Vec(Types.Nat8)),

@@ -1,7 +1,13 @@
+import builtins
+import io
 import json
+import sys
+import traceback
 
-from core import auth, build_variant, chain, journal, language, legislation, localtime, zones
+import basilisk
+from core import auth, build_variant, candid, chain, journal, language, legislation, localtime, zones
 import constants
+from constants import ALPHA_RELEASE
 import ggg
 from core import sandbox
 from api import tasks
@@ -9,9 +15,11 @@ from core.db import CONVERT_IDS, PAGE_MAX, Conflict, Fail, Forbidden, Unavailabl
 from api.extensions import trust
 from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
-from api import codex, installs
-from core.op import call, op, ops
+from api import codex, installs, proposals
+from core.op import WouldWait, audit, call, dispatch, on_behalf, op, ops, watched
+from core.ratio import ONE
 from core.pending import quoted, without_secrets
+from api.members import has, in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -26,25 +34,22 @@ PROFILES = {
         "identity.submit", "attribute.submit", "license.apply", "request.file", "tax.declare", "bid.submit",
         "extension.call",
     ],
-    # Held by the founder only while the realm is in setup (I-ADM-2).
-    "founder": [
-        "realm.configure", "realm.configure.branding", "realm.configure.tokens", "realm.configure.infrastructure",
-        "realm.configure.trust_policy", "realm.register", "codex.install", "extension.install", "governance.update",
-        "it_team.set",
-    ],
 }
 INSTALL = ("network", "can_test_mode", "founder")
 FIELDS = {
     "realm": ("name", "manifesto", "terms", "welcome_message", "open_registration", "ai_assistant_enabled",
               "quarter_join_mode", "auto_scale_enabled", "timezone", "languages", "journal_signing", "test_mode",
-              "test_flags", "demo_population"),
+              "test_flags", "demo_population", "unlisted"),
     "branding": ("logo_url", "background_image_url", "primary_color"),
-    "tokens": ("accounting_currency", "accounting_currency_decimals", "token_canister_id", "nft_canister_id",
-               "shared_tokens_json"),
+    "tokens": ("accounting_currency", "accounting_currency_decimals", "accounting_currency_rounding",
+               "token_canister_id", "nft_canister_id", "shared_tokens_json"),
     "infrastructure": ("frontend_canister_id", "file_registry_canister_id", "marketplace_canister_id",
                        "installer_canister_id", "baton_canister_id", "conductor_canister_id", "casals_stand"),
     "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals", "identity_verifiers"),
 }
+# Set by the realm's host alone (``hosted``), in its setup: the installer it names holds ``all`` until the launch
+# (core.auth.permissions). After the launch the field only records which installer made the realm.
+HOST_FIELDS = ("installer_canister_id",)
 # The switches a test or demo realm sets through ``test_flags``. The shell reads each as ``test_mode_<name>``, while the CLI,
 # the deployment descriptors and the installer name it without the prefix: a realm kept the name it was given, and the
 # shell never saw the switch (realms-gos#737, #738).
@@ -82,9 +87,78 @@ ops = _Ops()
 def main():
     return (%s)
 """
+CONSOLE = """class Refused(Exception):
+    pass
 
 
-# The realms the releases built, v0.1.1 to v0.8.0-rc3, run the realm backend this one replaced (legacy/realm_backend),
+class GGG:
+    def __getattr__(self, name):
+        def operation(**args):
+            reply = rpc("op", name=name, args=args)
+            if reply.pop("ok"):
+                return reply
+            raise type(reply["kind"].title().replace("_", ""), (Refused,), {})(reply["error"])
+        return operation
+
+
+def plain(value, room, depth=0):
+    room[0] -= 1
+    if room[0] < 0 or depth > 20:
+        return False
+    if type(value) in (list, tuple):
+        return all(plain(v, room, depth + 1) for v in value)
+    if type(value) is dict:
+        return all(type(k) is str and plain(k, room) and plain(v, room, depth + 1) for k, v in value.items())
+    if type(value) is str:
+        return value.encode("utf-8", "replace").decode() == value
+    if type(value) is float:
+        return value - value == 0
+    return value is None or type(value) is bool or type(value) is int and abs(value) < 2**63
+
+
+def where(error):
+    line, step = 0, error.__traceback__
+    while step:
+        line = step.tb_lineno if step.tb_frame.f_code.co_filename == "<console>" else line
+        step = step.tb_next
+    return " (line %d)" % line if line > 1 else ""
+
+
+def main(code, kept, most, keep):
+    shown, room = [], [keep]
+
+    def show(*values, sep=" ", end="\\n", **_):
+        shown.append(sep.join(map(str, values)) + end)
+
+    space = {"__name__": "__console__", "print": show, "ggg": GGG(), "Refused": Refused}
+    given = set(space)
+    try:
+        space.update(kept)
+        try:
+            line = compile(code.strip(), "<console>", "eval")
+        except SyntaxError:
+            exec(compile(code, "<console>", "exec"), space)
+        else:
+            value = eval(line, space)
+            if value is not None:
+                show(repr(value))
+    except (Exception, SystemExit) as e:
+        show("%s: %s%s" % (type(e).__name__, e, where(e)))
+    left = {k: v for k, v in space.items() if type(k) is str and k not in given and k[:1] != "_" and plain(v, room)}
+    output = "".join(shown).encode("utf-8", "replace").decode()
+    if len(output) > most:
+        output = output[:most] + "\\n(the output is longer than %d characters: the rest is not shown)\\n" % most
+    return {"output": output, "kept": left if room[0] >= 0 and len(repr(left)) <= keep else None}
+"""
+OUTPUT_MAX = 150_000  # characters: a reply holds 2 MiB, and JSON may write one character in 12 bytes
+KEPT_MAX = 20_000
+CONSOLES_MAX = 32
+WAITS_MAX = 30
+consoles = {}
+roots = {}
+
+
+# The realms the releases built, v0.1.1 to v0.8.0-rc3, run the realm backend this one replaced (tag v0.8.0-rc3),
 # over the same stable memory but with other fields, types and versions, so nothing here can read their rows or convert
 # them: they are end of life (docs/deployment/README.md, "Realms of the releases up to v0.8.0-rc3"). Every build of this
 # backend writes its Realm row at install, with an ``id`` field (its alias, "1"). The releases tell themselves apart by
@@ -106,8 +180,9 @@ def refuse_release_realm():
 
 
 def start(installer=""):
-    """Boot the realm. ``installer``, the init argument, is the GaaS installer canister: it keeps admin rights
-    after the stand hands off its controllers, so it can finish setup. Recorded once."""
+    """Boot the realm. ``installer``, the init argument, is the GaaS installer canister: it holds every right while the
+    realm is in setup, after the stand hands off its controllers, so it can finish setup, and none after the launch.
+    Recorded once."""
     # Load every operation here, where it is kept: a query loading modules would redo it on every call.
     ops()
     if Realm["1"] is None:
@@ -127,13 +202,15 @@ def start(installer=""):
     if shell_flags(flags) != flags:  # a realm that was configured before it renamed them
         Realm["1"].test_flags = shell_flags(flags)
     for name, allowed in PROFILES.items():
-        if UserProfile[name] is None:
+        if UserProfile["id", name] is None:
             UserProfile(id=name, allowed_to=allowed)
+    end_founder_profile()
     # The parsed zone is gone after an upgrade, and a query could not keep one it parsed: read it here. A zone the
     # release lacks traps the upgrade on purpose: tz names only grow, and the realm must not turn UTC without a word.
     if Realm["1"].timezone != "UTC":  # a UTC realm needs no zone file, nor the reader
         localtime.use(Realm["1"].timezone)
     journal.fix_first_day()  # on the realm's clock
+    ease_threshold_never_met()
     if not Realm["1"].manifest_data.get(LEG_INDEX):
         from api import federation
 
@@ -142,24 +219,43 @@ def start(installer=""):
     legislation.warm()  # the active layered codex's sandbox is gone after an upgrade, and a query could not keep one
     installs.pause_after_upgrade()
     tasks.rearm()
-    from api import links, listing, proposals, quarters, sync_checks, treasury
+    resume_stage_hook()
+    from api import assets, links, listing, member_realms, proposals, quarters, sync_checks, treasury
+    from core import frontend_branding
 
+    frontend_branding.after_start()
     links.resume()
     listing.resume()
+    member_realms.resume()
     proposals.resume()
     proposals.relist_tags()
+    assets.drop_left_cells()
     quarters.resume()
     sync_checks.resume()
     treasury.resume()
 
 
+def ease_threshold_never_met():
+    """A realm-wide threshold of 100 %, which an earlier release accepted, can never be met (proposals.NEVER_MET): it
+    becomes 100 % less one unit, which keeps its meaning, as a single no still fails a vote, and the audit log says so.
+    A proposal already open keeps the rule it opened with."""
+    rules = Realm["1"].manifest_data.get("governance") or {}
+    if rules.get("voting_threshold") == ONE:
+        remember("governance", {**rules, "voting_threshold": ONE - 1})
+        audit("governance_update", "", chain.self_id(), "upgrade", {"voting_threshold": ONE - 1},
+              {"voting_threshold_before": ONE})
+
+
 @op(None, read=True, public=True)
 def status(c, args):
     """The realm's ``version``, ``build_variant`` (production or test), ``status``, ``name``, ``canister`` id and
-    number of ``operations``."""
+    number of ``operations``, and ``installs_by_checksum``: an install that names a package's ``checksum`` runs only on
+    a package of that digest (api.extensions). A release before it ignores the argument, so a tool that names one
+    asks first."""
     realm = Realm["1"]
     return {"version": VERSION, "build_variant": build_variant.BUILD_VARIANT, "status": realm.status if realm else "",
-            "name": realm.name if realm else "", "canister": chain.self_id(), "operations": len(ops())}
+            "name": realm.name if realm else "", "canister": chain.self_id(), "operations": len(ops()),
+            "installs_by_checksum": True}
 
 
 @op(None, read=True, public=True)
@@ -168,22 +264,46 @@ def version(c, args):
     return {"version": VERSION}
 
 
+def public_facts(realm):
+    """What anyone reads of ``realm`` beyond its profile, as GGG's Realm has it: its id, its voting rules, the members
+    it counts (a quarter its own, a capital also what its quarters last reported), the release it runs, its calendar and
+    treasury, its rounding, and its federation and trust settings."""
+    from api import quarters
+
+    rules = proposals.settings()
+    members = quarters.population() + (0 if quarters.federated() else sum(q.population for q in quarters.known()))
+    decimals = realm.accounting_currency_decimals if realm.accounting_currency else None
+    rounding = realm.accounting_currency_rounding if realm.accounting_currency_rounding is not None else \
+        min(2, int(decimals or 0))
+    return {"id": realm.id, "member_count": members, "voting_threshold": int(rules.get("voting_threshold", ONE // 2)),
+            "voting_quorum": int(rules.get("voting_quorum", 0)), "casting_vote": rules.get("casting_vote"),
+            "installed_version": realm.installed_version or VERSION,
+            "accounting_currency_rounding": rounding if realm.accounting_currency else None,
+            "calendar": realm.calendar.id if realm.calendar else "", "treasury": realm.treasury.id if realm.treasury else "",
+            **view(realm, "is_quarter", "federation_realm_id", "federation_codex", "quarter_join_mode", "memberships",
+                   "trusted_principals", "require_marketplace_approval", "trusted_approvers")}
+
+
 @op(None, read=True, public=True)
 def realm_info(c, args):
     """The realm's public profile: name, manifesto, terms, welcome message, status, branding, accounting currency and
-    its decimals, whether registration is open and whether it is a capital, its network, time zone and languages, and
-    its test mode and test flags, and its ``sync_sources``: the realms it takes legislation from, each with the status
-    of its link. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
-    capital's as of the last sync (``timezone`` is the quarter's own)."""
-    from api import links, quarters
+    its decimals, whether registration is open and whether it is a capital, whether it is ``unlisted`` (off its
+    registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
+    ``sync_sources``: the realms it takes legislation from, each with the status
+    of its link, and its ``memberships``, the realms it is a member of. ``official_timezone`` is the zone of the realm's
+    official time: its own, or on a quarter its capital's as of the last sync (``timezone`` is the quarter's own). Also
+    what anyone reads of it beyond its profile (``public_facts``): its voting rules, member count, release, calendar,
+    treasury and federation and trust settings."""
+    from api import links, member_realms, quarters
 
     realm = Realm["1"]
     return {"realm": {**view(realm, "name", "manifesto", "terms", "welcome_message", "status", "logo_url",
                              "background_image_url", "primary_color", "accounting_currency",
                              "accounting_currency_decimals", "open_registration", "is_capital", "network", "timezone",
-                             "languages", "journal_signing", "test_mode", "test_flags"),
-                      "official_timezone": quarters.official_timezone()} if realm else {},
-            "sync_sources": [links.source_view(s) for s in links.sources()]}
+                             "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
+                      "official_timezone": quarters.official_timezone(), **public_facts(realm)} if realm else {},
+            "sync_sources": [links.source_view(s) for s in links.sources()],
+            "memberships": [member_realms.membership_view(m) for m in links.links_of(links.Membership)]}
 
 
 @op(None, read=True, public=True)
@@ -199,8 +319,16 @@ def realm_image(c, args):
 @op(None, read=True, public=True)
 def token_catalog(c, args):
     """The tokens a realm may adopt as its treasury token: ``symbol``, ``name``, ``description``, ``ledger``,
-    ``indexer``, ``decimals`` and whether it is ``monetary`` (real money). Any other ICRC-1 ledger is added by hand."""
-    return {"tokens": [dict(t) for t in constants.TOKENS]}
+    ``indexer``, ``decimals`` and whether it is ``monetary`` (real money). Any other ICRC-1 ledger is added by hand.
+    The realm's ``shared_tokens_json`` adds tokens and changes these by symbol: its host may add test money, with the
+    ``page`` that mints it, or say whether one is ``available``. In the alpha release real money is not, unless the
+    host says so."""
+    from api import treasury
+
+    tokens = {t["symbol"]: {**t, "available": not (ALPHA_RELEASE and t["monetary"])} for t in constants.TOKENS}
+    for symbol, entry in treasury.shared_tokens().items():
+        tokens[symbol] = {**tokens.get(symbol, {}), **entry, "symbol": symbol}
+    return {"tokens": [dict(t) for t in tokens.values() if t.get("ledger")]}
 
 
 def launched(args):
@@ -229,8 +357,9 @@ def configurable(values):
 
 def valid_values(values):
     """Refuse a ``timezone`` this release has no zone file for, ``languages`` that are no BCP 47 tags, a
-    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX``, a manifesto or terms above ``TEXT_MAX`` and a
-    ``demo_population`` that is no whole number from 0 to ``POPULATION_MAX``."""
+    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX``, a manifesto or terms above ``TEXT_MAX``, a
+    ``demo_population`` that is no whole number from 0 to ``POPULATION_MAX``, and an ``unlisted`` that is not true or
+    false, or set on a quarter, which has no listing of its own."""
     if "timezone" in values and not zones.known(values["timezone"]):
         raise Fail(f"timezone must be an IANA name such as Europe/Madrid, or UTC; this release has no zone "
                    f"'{values['timezone']}'")
@@ -252,6 +381,18 @@ def valid_values(values):
         from core import verifiers
 
         verifiers.validate(values["identity_verifiers"])
+    if "accounting_currency_rounding" in values:
+        from api import treasury
+
+        decimals = values.get("accounting_currency_decimals", Realm["1"].accounting_currency_decimals)
+        treasury.valid_rounding(values["accounting_currency_rounding"], decimals, "accounting_currency_rounding")
+    if "unlisted" in values:
+        from api import quarters  # it imports this module
+
+        if not isinstance(values["unlisted"], bool):
+            raise Fail(f"unlisted is true or false, not {values['unlisted']!r}")
+        if quarters.federated():
+            raise Forbidden(f"a quarter is listed through its capital {quarters.capital()}: the realm is unlisted there")
 
 
 def shell_flags(flags):
@@ -292,22 +433,39 @@ def configure(fields, values):
     quarters.forget_digests(values)
     if set(values) & set(quarters.SYNCED):
         quarters.push_settings()
+    if "unlisted" in values:
+        from api import listing  # it imports this module
+
+        listing.publish_soon()  # the registries take it now, not at the next daily look
     return {"configured": sorted(values)}
 
 
 def install(values):
-    """The installer's facts, set once: network, can_test_mode and the founder."""
+    """The installer's facts, set once: network, can_test_mode and the founder, who is the first administrator."""
     realm, unknown = Realm["1"], sorted(set(values) - set(INSTALL))
     if unknown:
         raise Fail(f"cannot set {', '.join(unknown)} at install")
     realm.network, realm.can_test_mode = values.get("network", realm.network), bool(values.get("can_test_mode"))
     founder = values.get("founder")
     if founder:
-        user = User[founder] or User(id=founder)
-        held = [*user.profiles, UserProfile["member"], UserProfile["founder"]]
+        user = User["id", founder] or User(id=founder)
+        held = [*user.profiles, UserProfile["member"], UserProfile["admin"]]
         user.profiles = list({p.id: p for p in held}.values())
-        Member[founder] or Member(id=founder, joined_at=chain.now())
+        Member["id", founder] or Member(id=founder, joined_at=chain.now())
     return founder or ""
+
+
+def end_founder_profile():
+    """Earlier releases gave the founder a profile of their own until the launch (members.ENDED). In a realm still in setup
+    it gives nothing any more, to anybody or any seat, and the founder who holds it becomes an administrator, as
+    ``install`` makes one now."""
+    rights = UserProfile["id", "founder"]
+    if rights is None or Realm["1"].status != "setup":
+        return
+    rights.allowed_to = []
+    founder = User["id", draft().get("founder", "")]
+    if founder is not None and has(founder, rights):
+        founder.profiles = [p for p in founder.profiles if p.id not in ("founder", "admin")] + [UserProfile["admin"]]
 
 
 @op("realm.configure")
@@ -320,48 +478,90 @@ def setup_state(c, args):
             "realm": view(realm, "network", "can_test_mode", *fields)}
 
 
-@op("realm.configure")
+# The permission each setup step needs: the one of the operation that sets the same fields after the launch. The
+# install's facts are set once, by the installer that made the realm (apply_step).
+STEP_PERMISSIONS = {"install": "realm.configure", "realm": "realm.configure", "branding": "realm.configure.branding",
+                    "tokens": "realm.configure.tokens", "infrastructure": "realm.configure.infrastructure",
+                    "trust_policy": "realm.configure.trust_policy"}
+
+
+def step_permission(args):
+    return STEP_PERMISSIONS.get(args.get("step"), "realm.configure")
+
+
+@op("realm.configure", perm_for=step_permission)
 def setup_step(c, args):
     """One setup step: ``step`` (install, realm, branding, tokens, infrastructure, trust_policy) and its values.
-    The values are the fields of the matching realm_configure operation; install takes network, can_test_mode
-    and founder. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
-    and a ledger registers the currency as a token (``register_currency``)."""
+    The values are the fields of the matching realm_configure operation, and the step needs that operation's permission
+    (STEP_PERMISSIONS); install takes network, can_test_mode and founder, once. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
+    and a ledger registers the currency as a token (``register_currency``). Only the realm's host runs install, which
+    names the founder, and names its installer (HOST_FIELDS)."""
     from core import frontend_branding
 
+    if Realm["1"].status != "setup":  # before any call to the ledger the step names
+        raise Conflict("the realm has launched: configuration is governed now")
     values = {k: v for k, v in args.items() if k != "step"}
+    host_only = sorted(set(values) & set(HOST_FIELDS))
+    if host_only and not is_host(c.by):
+        raise Forbidden(f"only the realm's host sets {', '.join(host_only)}")
+    if args["step"] == "install":
+        hosted(c)
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
-    if args["step"] == "branding":
-        yield from frontend_branding.publish(values)
-    return setup_state(c, {})
+    refused = (yield from frontend_branding.publish(values)) if args["step"] == "branding" else []
+    return {**setup_state(c, {}), **({"notes": refused} if refused else {})}
 
 
 # The fields that name the realm's currency and the ledger it is paid through.
-CURRENCY = ("accounting_currency", "accounting_currency_decimals", "token_canister_id")
+CURRENCY = ("accounting_currency", "accounting_currency_decimals", "accounting_currency_rounding", "token_canister_id")
 
 
 def ledger_fee(values):
     """The fee of the ledger the realm's currency is paid through, when ``values`` change the currency or its ledger
-    and the realm has a ledger then; else None. Asked before anything changes, because a call to another canister
-    keeps what was written before it even when the operation then fails. A generator."""
+    and the realm has a ledger then; else None. The ledger's ``icrc1_decimals`` is read beside it, and decimals other
+    than the ledger's are refused: an amount counts the ledger's base units, so the realm's currency counts in the same
+    decimals as its ledger. A currency that is a token already moves to another ledger only as in ``token_register``.
+    Asked before anything changes, because a call to another canister keeps what was written before it even when the
+    operation then fails. A generator."""
+    from api import treasury
+    from ggg import Token
+
     ledger = values.get("token_canister_id", Realm["1"].token_canister_id)
     if not (set(values) & set(CURRENCY) and ledger):
         return None
+    fee = yield from ledger_number(ledger, "icrc1_fee")
+    decimals = yield from ledger_number(ledger, "icrc1_decimals")
+    wanted = values.get("accounting_currency_decimals", Realm["1"].accounting_currency_decimals)
+    if wanted != decimals:
+        raise Fail(f"the ledger {ledger} counts its token in {decimals} decimals, not {wanted}: set "
+                   f"accounting_currency_decimals to {decimals}")
+    token = Token["id", values.get("accounting_currency", Realm["1"].accounting_currency) or ""]
+    if token and token.ledger and token.ledger != ledger:
+        treasury.in_use(token.id)
+    return fee
+
+
+def ledger_number(ledger, method):
+    """The natural number ``method`` of ``ledger`` answers. Any failure, or a reply without a number, refuses the
+    ledger as the realm's currency. A generator."""
     from api import treasury
 
     try:
-        reply = yield from chain.call(ledger, "icrc1_fee")
-        return treasury.nat(reply)
+        number = treasury.nat((yield from chain.call(ledger, method)))
     except Exception as e:  # noqa: BLE001  any failure of the ledger's answer is the same refusal
-        raise Fail(f"the ledger {ledger} did not answer icrc1_fee, so it cannot be the realm's currency: {e}")
+        raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency: {e}")
+    if number is None:
+        raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency")
+    return number
 
 
 def register_currency(fee):
-    """Register the realm's currency in its token registry, with its ledger, its decimals and the ledger's ``fee``
-    (from ``ledger_fee``; None leaves the registry as it is). The realm bills and pays only in registered tokens
-    (``invoice_create`` refuses any other), and the setup wizard names the currency nowhere else: without this, a
-    codex that bills a member who joins, such as Syntropia's deposit, fails until the token is registered by vote."""
+    """Register the realm's currency in its token registry, with its ledger, its decimals (the ledger's, as
+    ``ledger_fee`` checked) and the ledger's ``fee`` (from ``ledger_fee``; None leaves the registry as it is). The
+    realm bills and pays only in registered tokens (``invoice_create`` refuses any other), and the setup wizard names
+    the currency nowhere else: without this, a codex that bills a member who joins, such as Syntropia's deposit, fails
+    until the token is registered by vote."""
     realm = Realm["1"]
     if fee is None or not (realm.accounting_currency and realm.token_canister_id):
         return
@@ -370,6 +570,7 @@ def register_currency(fee):
 
     token = treasury.registered(Token, realm.accounting_currency)
     token.ledger, token.decimals, token.fee = realm.token_canister_id, realm.accounting_currency_decimals, fee
+    token.rounding = realm.accounting_currency_rounding
 
 
 def apply_step(step, values, **noted):
@@ -390,10 +591,16 @@ def apply_step(step, values, **noted):
     remember("setup", d)
 
 
+def is_host(principal):
+    """Whether ``principal`` is the realm's host: a controller, or the installer it was created with."""
+    return chain.is_controller(principal) or principal == Realm["1"].installer_canister_id
+
+
 def hosted(c):
-    """Only the realm's host: a controller, or the installer it was created with; ``all`` is not enough."""
-    if not (chain.is_controller(c.by) or c.by == Realm["1"].installer_canister_id):
-        raise Forbidden("only the realm's host does this, during setup")
+    """Only the realm's host (``is_host``); ``all`` is not enough. Whether the call belongs to the setup is the
+    operation's to say (host_install, host_infrastructure): host_registry is the host's at any time."""
+    if not is_host(c.by):
+        raise Forbidden("only the realm's host does this")
 
 
 # GGG's names for the canisters Realms GOS keeps as infrastructure fields.
@@ -444,25 +651,95 @@ def host_infrastructure(c, args):
 
 @op("realm.configure", returns="realm")
 def setup_launch(c, args):
-    """Open the realm (status ``alpha``; a quarter takes its capital's stage). The founder's setup rights end;
-    configuration is governed from now on. Returns ``realm`` and its ``status``."""
-    from api import listing, quarters  # they import this module
-
-    realm, d = Realm["1"], draft()
+    """Open the realm (status ``alpha``; a quarter takes its capital's stage). Configuration is governed from now on: by
+    the administrators, its founder the first, where the root decides by one officer, as in every realm until its codex or
+    somebody in setup says otherwise, and by all members where it votes. The codex's ``on_stage_change`` runs then, and
+    may name other administrators. Returns ``realm`` and its ``status``."""
+    realm = Realm["1"]
     if realm.status != "setup":
         raise Conflict("the realm has already launched")
     if not realm.name:
         raise Conflict("name the realm first")
     stage = launch_stage()
-    if d.get("founder"):
-        founder = User[d["founder"]]
-        founder.profiles = [p for p in founder.profiles if p.id != "founder"]
-    realm.status = stage
-    remember("setup", {**d, "launched_at": chain.now()})
+    if not proposals.quorum_decided():
+        raise Conflict(proposals.UNDECIDED_QUORUM)
+    remember("setup", {**draft(), "launched_at": chain.now()})
+    yield from enter(stage)
+    return {"realm": realm.id, "status": stage}
+
+
+def enter(stage, hook_now=True):
+    """Put the realm in ``stage``, tell its quarters and the registries that list it, and run the codex's
+    ``on_stage_change``: here, or with ``hook_now`` false in a message of its own, for a stage the codex set from one of
+    its hooks, so that no hook runs inside another. A generator."""
+    from api import listing, quarters  # they import this module
+
+    Realm["1"].status = stage
+    note_stage(stage)
     quarters.push_settings()
     listing.publish_soon()
-    yield from codex.hook("on_stage_change", {"stage": stage})
-    return {"realm": realm.id, "status": realm.status}
+    if hook_now:
+        yield from codex.hook("on_stage_change", {"stage": stage})
+    else:
+        # Due until it runs, in order: an upgrade before then clears the timer, and start() sets it again
+        remember(STAGE_HOOKS_DUE, [*stages_due(), stage])
+        chain.set_timer(0, stage_changed)
+
+
+STAGE_HOOKS_DUE = "stage_hooks_due"  # the stages, in order, whose on_stage_change has yet to run in a message of its own
+
+
+def stages_due():
+    return list(Realm["1"].manifest_data.get(STAGE_HOOKS_DUE) or [])
+
+
+def stage_changed():
+    """The codex's ``on_stage_change`` for the first stage still due, which the realm entered in an earlier message:
+    each one once, in the order the realm entered them, a timer each. It is taken off before it runs, so that a stage
+    the hook sets is due after it. A generator."""
+    due = stages_due()
+    if not due:
+        return
+    remember(STAGE_HOOKS_DUE, due[1:])
+    yield from codex.hook("on_stage_change", {"stage": due[0]})
+
+
+def resume_stage_hook():
+    """After an upgrade, which clears timers: a timer for each ``on_stage_change`` still due (``enter``)."""
+    for _ in stages_due():
+        chain.set_timer(0, stage_changed)
+
+
+def note_stage(stage):
+    """Keep the day, in the realm's time zone, on which it first entered ``stage``: a codex reads them (codex.hook)."""
+    stages = Realm["1"].manifest_data.get("stages", {})
+    if stage not in stages:
+        remember("stages", {**stages, stage: localtime.today()})
+
+
+NEXT_STAGE = {"alpha": "beta", "beta": "production"}  # GGG's lifecycle; nothing enters deprecation or terminated yet
+
+
+def next_stage(args):
+    """Refuse a stage that does not follow the realm's, before anyone votes on it, and again when the vote runs it."""
+    from api import quarters
+
+    quarters.refuse_synced({"status": args["stage"]})
+    now = Realm["1"].status
+    if args["stage"] != NEXT_STAGE.get(now):
+        raise Conflict(f"a realm in {now} cannot enter {args['stage']}"
+                       + (f": {NEXT_STAGE[now]} comes next" if now in NEXT_STAGE else ""))
+
+
+@op("realm.set_stage", governed=in_charge("realm.set_stage"), check=next_stage)
+def realm_stage_set(c, args):
+    """Move the realm to the next ``stage`` of its lifecycle: ``beta`` from alpha, ``production`` from beta. It never goes
+    back. ``department`` decides, if the realm gave it ``realm.set_stage``; without one, the whole realm votes. The
+    quarters follow their capital. The codex may set it from a hook, as one of its own operations (CODEX_OWN), when its
+    manifest names it: its ``on_stage_change`` then runs in a message of its own. Returns the ``status``."""
+    next_stage(args)
+    yield from enter(args["stage"], hook_now=c.origin != "codex")
+    return {"status": args["stage"]}
 
 
 def launch_stage():
@@ -488,7 +765,9 @@ def realm_configure(c, args):
     whether the official journal's days are signed when someone asks or each as it closes, which costs the realm a
     threshold signature a day; a change to ``daily`` also signs, once, every day made after the last signed one, a
     signature for each 31 days), ``test_mode``, ``test_flags`` and ``demo_population`` (the head count a demo realm shows
-    for a city whose people are no rows, api.listing; 0 is none). Returns ``configured``. The
+    for a city whose people are no rows, api.listing; 0 is none) and ``unlisted`` (true keeps the realm off the
+    directory and the globe of the registries that list it, api.listing; it stays reachable by its address; a quarter
+    refuses it, as its capital is the listing). Returns ``configured``. The
     ``timezone`` is an IANA name such as ``Europe/Madrid`` that this release bundles, or ``UTC``,
     which a realm has until it sets one; the new zone applies from the moment it is set, and nothing stored changes.
     Test mode, test flags and ``demo_population`` need a test build, on a non-production network or with
@@ -502,19 +781,21 @@ def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
     a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
     The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
-    (core.frontend_branding)."""
+    (core.frontend_branding): a PNG, JPEG, WebP or GIF only; the reply's ``notes`` name an image it did not publish."""
     from core import frontend_branding
 
     reply = configure(FIELDS["branding"], args)
-    yield from frontend_branding.publish(args)
-    return reply
+    refused = yield from frontend_branding.publish(args)
+    return {**reply, **({"notes": refused} if refused else {})}
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)
 def realm_configure_tokens(c, args):
-    """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``token_canister_id``,
-    ``nft_canister_id`` and ``shared_tokens_json``. A quarter refuses the accounting currency and its decimals: its
-    capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step."""
+    """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``accounting_currency_rounding`` (the
+    decimals legislation counts it in, at most its decimals; unset, 2), ``token_canister_id``, ``nft_canister_id`` and
+    ``shared_tokens_json``. A quarter refuses the accounting currency, its decimals and ``shared_tokens_json``: its
+    capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step, and
+    moves to another ledger only while the realm holds none of it and bills nothing in it, as in ``token_register``."""
     fee = yield from ledger_fee(args)
     reply = configure(FIELDS["tokens"], args)
     register_currency(fee)
@@ -524,9 +805,32 @@ def realm_configure_tokens(c, args):
 @op("realm.configure.infrastructure", governed=launched)
 def realm_configure_infrastructure(c, args):
     """Set the canisters the realm uses, any of ``frontend_canister_id``, ``file_registry_canister_id``,
-    ``marketplace_canister_id``, ``installer_canister_id``, ``baton_canister_id`` (the Casals baton),
-    ``conductor_canister_id`` and ``casals_stand`` (the Casals conductor and the stand it built the realm on)."""
-    return configure(FIELDS["infrastructure"], args)
+    ``marketplace_canister_id``, ``baton_canister_id`` (the Casals baton), ``conductor_canister_id`` and
+    ``casals_stand`` (the Casals conductor and the stand it built the realm on). The installer is the host's to name,
+    in its setup step (HOST_FIELDS)."""
+    return configure([f for f in FIELDS["infrastructure"] if f not in HOST_FIELDS], args)
+
+
+@op("realm.configure.infrastructure")
+def frontend_pin(c, args):
+    """Pin the folders the realm writes on its own frontend, ``/ext/`` (extension bundles) and ``/custom/`` (its
+    branding images), so that a deploy of its website keeps them: the frontend asset canister keeps what is under a
+    pinned prefix, and a deploy replaces every other file the new bundle does not hold. The installer calls it once the
+    realm holds Commit there; a realm made before it calls it once. Changes no setting, so no vote. Returns ``pinned``,
+    the prefixes the frontend lists, and ``frontend``."""
+    from core import frontend
+
+    canister = Realm["1"].frontend_canister_id
+    if not canister:
+        raise Conflict("the realm has no frontend canister of its own")
+    try:
+        pinned = yield from frontend.pin(canister)
+    except Exception as e:  # noqa: BLE001  no Commit there, or a frontend without pinning
+        raise Fail(f"the frontend {canister} did not pin {', '.join(frontend.PINNED)}: {str(e)[:300]}")
+    missing = [p for p in frontend.PINNED if p not in pinned]
+    if missing:
+        raise Fail(f"the frontend {canister} does not list {', '.join(missing)} as pinned after pinning: {pinned}")
+    return {"frontend": canister, "pinned": pinned}
 
 
 @op("realm.configure.trust_policy", governed=launched)
@@ -550,9 +854,9 @@ def realm_register(c, args):
     ids = "|".join((realm.frontend_canister_id, realm.token_canister_id, realm.nft_canister_id))
     fields = (realm.name, args.get("url", ""), "", args.get("backend_url", ""), ids)
     reply = yield from chain.call(args["registry"], "register_realm", "(" + ", ".join(map(text, fields)) + ")")
-    if "Err" in reply:
-        raise Fail(f"the registry refused: {reply}")
-    Registry[args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
+    if not candid.result(reply)[0]:  # only an Ok, read by its name or its number, registers; anything else refuses
+        raise Fail(f"the registry refused: {reply[:300]}")
+    Registry["id", args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
     listing.publish_soon()
     return {"registry": args["registry"]}
 
@@ -605,28 +909,53 @@ def orchestration_decide(c, args):
 @op("realm.monitor", read=True)
 def realm_monitor(c, args):
     """Health figures: status, running and installed versions, cycles, stable ``memory`` in bytes, counts of
-    operations, events and rows per entity, the last accepted ``upgrade``, and the ``problems`` of its settings, in
-    words: what they keep the realm from doing, such as booking a payment."""
+    operations, events and rows per entity, the last accepted ``upgrade``, the ``problems`` of its settings, in
+    words: what they keep the realm from doing, such as booking a payment, and ``notes`` on how it is set up that are
+    its own choice, such as votes with no quorum."""
     from api import treasury
 
     realm = Realm["1"]
     return {"status": realm.status, "version": VERSION, "installed_version": realm.installed_version or VERSION,
             "cycles": chain.cycles(), "memory": chain.memory(), "operations": len(ops()), "events": Event.max_id(),
             "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {}),
-            "problems": treasury.problems()}
+            "problems": treasury.problems(), "notes": proposals.notes()}
 
 
 # Entities whose rows hold personal data in clear: exporting them takes their readers' permission too (I-PRV-1).
 READERS = {"Attribute": "attribute.review"}
 
 
+# The entities whose rows name an invite: by its id, the digest of its code, which no reply gives.
+INVITE_NAMED = ("Invite", "CensusRecord", "EmailOut")
+
+
+def invite_by_handle(entity, row, shown):
+    """``shown``, an exported row of ``entity``, with the invite it is or names given by its handle: a code a person
+    chose could be tried against its digest."""
+    from core import invites
+
+    if entity == "Invite":
+        return {**shown, "id": invites.handle(row)}
+    named = ggg.Invite["id", shown["invite"]] if shown.get("invite") else None
+    return {**shown, "invite": invites.handle(named) if named is not None else ""}
+
+
 @op("db.export", read=True, returns="rows")
 def realm_export(c, args):
     """One page of an entity's rows (``entity``, ``from``, ``count``); ``next`` continues it. An entity whose rows are
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
-    takes attribute.review as well, since its rows hold personal data in clear."""
+    takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
+    are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address. A pending
+    action, a proposal, an event, a federal vote or a federation message is exported without the secrets of the call
+    it carries (federation.shown for a vote, as anyone reads it), an event also without its own operation's
+    (notifications.shown_event, as ``events`` shows it), a task's step with its
+    arguments as the task list shows them, a request without its body and reply to whoever does not read it whole
+    (requests.exported), a sealed bid without its encrypted reference until its tender closes, as tender_get
+    shows it, a membership without the reason its status was set for to whoever does not hold user.view, and an
+    invite by its handle in place of its id, the digest of its code (core.invites.handle), as are the invites a census
+    record's letter and a join mail name."""
     cls = getattr(ggg, args["entity"], None)
-    if not (isinstance(cls, type) and issubclass(cls, Entity)):
+    if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
     reader = READERS.get(args["entity"])
     if reader and not {"all", reader} & auth.permissions(c.user):
@@ -635,6 +964,36 @@ def realm_export(c, args):
     out = [view(r) for r in rows]
     if args["entity"] == "PendingAction":  # whoever exports, the secrets of the calls the actions hold stay out
         out = [without_secrets(r["method"], r) for r in out]
+    if args["entity"] == "Proposal":  # and those of the calls proposals and events carry, as anyone reads them
+        out = [legislation.proposal_shown(r) for r in out]
+    if args["entity"] == "Event":
+        from api import notifications
+
+        out = [notifications.shown_event(e) for e in rows]
+    if args["entity"] == "FederalVote":
+        from api import federation
+
+        out = [federation.shown(v) for v in rows]
+    if args["entity"] == "FederationMessage":
+        from api import federation
+
+        out = [federation.message_shown(r) for r in out]
+    if args["entity"] == "TaskStep":
+        from api import tasks
+
+        out = [{**shown, "action": json.dumps({k: v for k, v in tasks.shown(step).items() if k not in ("wait", "status")})}
+               if getattr(step, "action", None) else shown for step, shown in zip(rows, out)]
+    if args["entity"] == "Request":
+        from api import requests
+
+        out = [requests.exported(c, r, shown) for r, shown in zip(rows, out)]
+    if args["entity"] == "Bid":
+        out = [{**shown, "payload_ref": ""} if bid.sealed and bid.tender and chain.now() < bid.tender.closes_at
+               else shown for bid, shown in zip(rows, out)]
+    if args["entity"] in INVITE_NAMED:
+        out = [invite_by_handle(args["entity"], row, shown) for row, shown in zip(rows, out)]
+    if args["entity"] == "Member" and not {"all", "user.view"} & auth.permissions(c.user):
+        out = [{**shown, "status_reason": ""} for shown in out]  # personal data member_standing gives to user.view
     return {"entity": args["entity"], "rows": out, "next": nxt}
 
 
@@ -657,12 +1016,115 @@ def db_convert_indexes(c, args):
     return {"lists": out["lists"], "ids": out["ids"], "done": done, "refused": refused}
 
 
-@op("shell.execute")
+@op("shell.execute", private=("output",))
 def shell(c, args):
-    """Evaluate one expression ``expr`` in the sandbox; ``ops.<name>(args)`` calls an operation as you, through Cedar.
-    Called by your delegate, it calls them as the delegate for you, so under the grant.
-    Example: ``{"expr": "ops.proposal_list({'status': 'voting'})"}``."""
-    def as_caller(_, kw):
-        return call(kw["name"], kw["args"], user=c.user, origin="shell", by=c.by, root=c.root)
+    """Run Python in the sandbox as you, with your permissions: called by your delegate, as the delegate for you, so
+    under the grant. In the alpha release only a person who controls the canister can call it. ``code`` is one or more
+    lines, where ``ggg.<operation>(name=value)`` calls an operation; the reply's ``output`` is what they print, and the
+    plain values they leave are there for your next call. ``expr`` is one expression instead, where ``ops.<name>(args)``
+    calls an operation, and the reply's ``result`` its value.
+    Example: ``{"code": "for p in ggg.proposal_list(status='voting')['proposals']: print(p['title'])"}``."""
+    if ALPHA_RELEASE and (chain.is_canister(c.by) or not chain.is_controller(c.by)):
+        raise Forbidden("only a person who controls this realm's canister can use the shell in the alpha release")
 
+    def as_caller(_, kw):
+        try:
+            return call(kw["name"], kw["args"], user=c.user, origin="shell", by=c.by, root=c.root)
+        except WouldWait:
+            chain.trap(f"{kw['name']} waits for another canister, which expr cannot do: use code")
+
+    if "code" in args:
+        if c.origin != "user":
+            raise Fail("a console runs code for the person who sends it: a task, a proposal or other code uses expr")
+        return (yield from console(c, args["code"]))
     return {"result": sandbox.execute(SHELL % args["expr"], "main", {}, as_caller, ("op",))}
+
+
+def console(c, code):
+    """Run ``code`` in ``c``'s console. A sandbox cannot stop halfway, so when an operation has to wait for another
+    canister the run is dropped, the operation is finished here, and the code runs again from the top, given the replies
+    it already had: no operation runs twice. The realm calls itself before that second run, which commits what the
+    operation did: a trap in the rest of the code cannot undo a payment's record. After ``WAITS_MAX`` waits every further
+    operation of the line is refused."""
+    who, made = f"{c.user} {c.by}", []
+    kept = consoles.get(who, "{}")
+    for left in range(WAITS_MAX, -1, -1):
+        stays, waiting = ran(made), []
+        past = iter(list(made))
+
+        def as_caller(_, kw):
+            if waiting:
+                raise WouldWait("the console waits for another canister")
+            asked, before = json.dumps(kw), next(past, None)
+            if before:
+                if before[0] != asked:
+                    chain.trap(f"the code did not repeat the calls it made before it waited for another canister{stays}")
+                return before[1]
+            if not left:
+                return {"ok": False, "kind": Unavailable.kind,
+                        "error": f"this code has waited for other canisters {WAITS_MAX} times: send the rest on its own"}
+            gen = dispatch(kw["name"], json.dumps(on_behalf(c.user, c.by, kw["args"])), origin="shell", signer=c.by,
+                           root=c.root)
+            try:
+                waiting.append((asked, gen, next(gen)))
+            except StopIteration as done:
+                made.append((asked, json.loads(done.value)))
+                return made[-1][1]
+            raise WouldWait("the console waits for another canister")
+
+        try:
+            out = sandbox.execute(CONSOLE, "main", {"code": code, "kept": json.loads(kept), "most": OUTPUT_MAX,
+                                                    "keep": KEPT_MAX}, as_caller, ("op",))
+        except Exception as e:  # noqa: BLE001
+            chain.trap(f"shell: {e}{stays}")
+        if not waiting:
+            return {"output": out["output"] + keep(who, out["kept"])}
+        asked, gen, item = waiting.pop()
+        made.append((asked, json.loads((yield from watched(gen, [], item)))))
+        try:
+            yield from chain.call_text(chain.self_id(), "hook_effects", "[]")
+        except Exception as e:  # noqa: BLE001
+            raise Unavailable(f"the rest of the code did not run: {e}{ran(made)}")
+
+
+def ran(made):
+    """What to add to the error of code that ends early: the calls of ``made`` that are done, whatever comes after."""
+    names = [json.loads(asked)["name"] for asked, reply in made if reply["ok"]]
+    done = ", ".join(f"{name} ({names.count(name)})" for name in dict.fromkeys(names))
+    return f". These calls are done, so do not send them again: {done}" if done else ""
+
+
+def keep(who, kept):
+    """Keep the values a console left for its next line, dropping the console used longest ago when there are more than
+    ``CONSOLES_MAX``; what to tell its user when the values are too long to keep."""
+    consoles.pop(who, None)
+    text = json.dumps(kept, ensure_ascii=False)
+    if type(kept) is not dict or len(text) > KEPT_MAX:
+        return f"(your variables are longer than {KEPT_MAX} characters: none is kept)\n"
+    consoles[who] = text
+    if len(consoles) > CONSOLES_MAX:
+        del consoles[next(iter(consoles))]
+    return ""
+
+
+def terminal(code):
+    """The canister's ``__shell__``, which ``basilisk-toolkit shell`` calls: a controller's Python runs in the canister
+    itself, past every permission; anyone else's runs through ``shell``, which the alpha release refuses."""
+    if chain.is_controller(chain.caller()):
+        return as_root(chain.caller(), code)
+    reply = json.loads((yield from dispatch("shell", {"code": code}, ingress=True)))
+    return reply["output"] if reply["ok"] else f"{reply['kind'].title().replace('_', '')}: {reply['error']}"
+
+
+def as_root(who, code):
+    """What ``code`` prints, run in the canister as basilisk's own ``__shell__`` runs it, with the names ``who`` left."""
+    space = roots.setdefault(who, {"__builtins__": builtins, "ic": basilisk.ic, "basilisk": basilisk})
+    screen, streams = io.StringIO(), (sys.stdout, sys.stderr)
+    sys.stdout = sys.stderr = screen
+    try:
+        exec(code, space)
+    except Exception:
+        traceback.print_exc()
+    finally:
+        sys.stdout, sys.stderr = streams
+    return screen.getvalue()

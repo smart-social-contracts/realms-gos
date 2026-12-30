@@ -154,7 +154,7 @@ def test_a_ratio_is_at_most_a_hundred_percent():
     for args in ({"voting_threshold": ONE + 1}, {"voting_quorum": -1}):
         assert not call("governance_update", "ctl", **args)["ok"]
     assert not call("department_set_policy", "ctl", department="Finance", m=1, n=1, quorum=ONE + 1)["ok"]
-    ok("governance_update", "ctl", voting_threshold=ONE, voting_quorum=0)
+    ok("governance_update", "ctl", voting_threshold=ONE - 1, voting_quorum=ONE)  # 100 %: test_voting_rule
     ok("department_set_policy", "ctl", department="Finance", m=1, n=2, quorum=ONE)
 
 
@@ -282,6 +282,7 @@ def test_the_federal_rule_is_on_the_new_scale():
 def test_an_old_federal_threshold_is_refused_even_when_the_call_is_governed():
     world.build()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     for threshold in (1, 60, 99):
         out = direct("quarter_configure", "ctl", rule={"threshold": threshold})
         assert not out["ok"] and out["kind"] == "invalid_argument" and "hundred-millionths" in out["error"], out

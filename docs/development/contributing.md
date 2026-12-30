@@ -4,7 +4,7 @@
 
 | Path | What |
 |---|---|
-| [`src/realm_backend/`](../../src/realm_backend) | The realm: `core/` (dispatch, Cedar, sandbox, SDK, chain), `api/` (operations, one module per area), `ggg/` (entities) |
+| [`src/realm_backend/`](../../src/realm_backend) | The realm: `core/` (dispatch, permission check, sandbox, SDK, chain), `api/` (operations, one module per area), `ggg/` (entities) |
 | [`src/realm_frontend/`](../../src/realm_frontend) | The realm's web app (SvelteKit) |
 | [`src/`](../../src), other folders | The marketplace, installer, registry and dashboard canisters ([Architecture](../architecture/README.md)) |
 | [`packages/`](../../packages) | npm packages for extension UIs: `extension-bridge`, `extension-ui`, `create-extension` |
@@ -37,12 +37,6 @@ change to what the realm stores or does starts with the spec:
 The canister runs CPython on [Basilisk](https://github.com/smart-social-contracts/basilisk), and
 every line costs review time and cycles. These rules keep it small and checkable.
 
-**Size.** `src/realm_backend` has a hard budget of 10,000 lines (about 6,600 today). Check it with:
-
-```bash
-python scripts/loc_budget.py      # every module's size, then the total; fails over budget
-```
-
 **Style** (from the [refactor plan](../project/refactor-plan.md#style-rules)):
 
 - Domain modules ≤ 600 lines; short functions; names that say what they do.
@@ -62,7 +56,7 @@ python scripts/loc_budget.py      # every module's size, then the total; fails o
 | Every module in `api/` is in `op.MODULES` | The canister loads them lazily, by name |
 | Only `op.py` and `main.py` read `OPS`; others use `op.ops()` | `OPS` may be partly loaded |
 
-**Authorization** is only Cedar. An operation declares its permission and flags; it never checks
+**Authorization** is only `core/auth.py`. An operation declares its permission and flags; it never checks
 roles itself. See [Authorization](../architecture/authorization.md).
 
 ## Documentation
@@ -75,6 +69,5 @@ roles itself. See [Authorization](../architecture/authorization.md).
 ## Pull requests
 
 - [ ] `pytest tests/ggg` passes ([Testing](testing.md))
-- [ ] `python scripts/loc_budget.py` is under budget
 - [ ] The spec and the docs match the change
 - [ ] Frontend changes: `npm run check` and `npm run test:unit` in `src/realm_frontend`

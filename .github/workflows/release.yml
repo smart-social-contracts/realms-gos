@@ -1,52 +1,167 @@
-name: Create Release
+name: Release
+
+# A release starts from a tag on main, and this workflow never pushes to a branch.
+# The version is set by an ordinary PR (version.txt, cli/pyproject.toml,
+# cli/realms/__init__.py, and the summary in .github/release-notes/<tag>.md) that
+# passes the required checks; once it is merged, tag the merge commit and push it:
+#   git tag v0.8.2 <merge commit> && git push origin v0.8.2
+# The tag runs this workflow, which builds the assets, the CLI's wheel and sdist
+# among them, onto a draft release. The draft is published once its checksum file
+# is signed (smart-social-contracts/.github scripts/sign-release.sh), and
+# release-verify.yml then uploads those signed CLI files to PyPI.
+#
+# A final release gets a draft only when every test passed and the built files install; a release candidate gets one
+# anyway, with a table of how each did. What each job does: docs/development/ci.md and docs/deployment/README.md.
 
 on:
+  push:
+    tags:
+      - 'v*'
+  # The release of a tag already pushed, with an option a tag push cannot carry: to
+  # release over a stale tz database.
   workflow_dispatch:
     inputs:
-      release_type:
-        description: 'Type of release (patch, minor, major)'
+      tag:
+        description: 'The tag to release, already pushed and on main (e.g. v0.8.2)'
         required: true
-        default: 'patch'
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-      publish_to_registry:
-        description: 'Also publish the realm artifacts to the production file_registry (canister_ids.json; the CI key must be a registry publisher)'
-        required: false
-        type: boolean
-        default: false
-      skip_version_bump:
-        description: 'Use version.txt as-is instead of bumping (for a pre-set semver such as 0.4.1)'
-        required: false
-        type: boolean
-        default: false
-      cli_only:
-        description: 'Publish the CLI to PyPI only — skip WASM/frontend builds, GitHub release assets, and file_registry'
-        required: false
-        type: boolean
-        default: false
+        type: string
       allow_stale_tzdata:
         description: 'Release although IANA has published a newer tz database than the realm bundles (zonedata): its rules are then out of date'
         required: false
         type: boolean
         default: false
+      # The gate tried out on a branch: the tests and the build of the commit this runs on, and nothing more. No tag
+      # check (the commit needs neither a tag nor to be on main, but its version files must say the tag for the CLI
+      # build), no check for an existing release, no draft, no upload: nothing leaves the run but its logs.
+      dry_run:
+        description: 'Dry run: test and build the commit this runs on (any branch) as the tag would be, then stop. No tag check, no draft, nothing uploaded'
+        required: false
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.dry_run && format('Dry run of {0} on {1}', inputs.tag, github.ref_name) || format('Release {0}', inputs.tag || github.ref_name) }}
+
+env:
+  # The tag pushed, or the one named on a run by hand.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  # The two ledgers are not built here. These releases of ic-python-token and ic-tokens are attached, under their
+  # own versions: token-backend-v0.7.0-rc2.wasm.gz.
+  TOKEN_RELEASE: v0.7.0-rc2
+  NFT_RELEASE: v0.1.0
+
+# One run per tag at a time: a run by hand during the tag's own run waits, then finds
+# its draft, rather than making a second one. A dry run makes no draft and has a group of its own.
+concurrency:
+  group: ${{ inputs.dry_run && format('release-dry-run-{0}', github.run_id) || format('release-{0}', inputs.tag || github.ref_name) }}
+
+# Only the release job writes. Every action is pinned by commit (# the version it is), as in every job here that
+# writes or holds a secret: a moved tag cannot change what runs with that token. To bump: the commit of the new
+# version's tag, and its version in the comment.
+permissions:
+  contents: read
 
 jobs:
-  # Before anything is written. The release job needs this one, so a stale tz database stops the workflow before a
-  # version is bumped, a commit pushed, a tag made or a release created.
-  tzdata:
-    name: The realm bundles the latest tz database
+  # First, before anything is tested or built: the tag must be the version on main, and the commit this run tests
+  # (the one it runs on) the tagged one.
+  tag:
+    name: The tag is the version on main
     runs-on: ubuntu-latest
-    # Its steps are skipped for a CLI-only release and when stale data is allowed: the job still succeeds.
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      # The commit checked here. The later jobs build it, not whatever the tag names
+      # by then: a tag can be moved.
+      sha: ${{ steps.commit.outputs.sha }}
+      # true for a final release, false for a release candidate (-rcN).
+      final: ${{ steps.kind.outputs.final }}
+    steps:
+      # Only a tag ending in -rc<N> is a release candidate. Anything else is judged as a final release.
+      - name: Final release or release candidate
+        id: kind
+        run: |
+          if [[ "$RELEASE_TAG" =~ -rc[0-9]+$ ]]; then
+            echo "final=false" >> "$GITHUB_OUTPUT"
+            echo "$RELEASE_TAG is a release candidate: it gets a draft whatever the tests say"
+          else
+            echo "final=true" >> "$GITHUB_OUTPUT"
+            echo "$RELEASE_TAG is a final release: it gets a draft only when every test passed"
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.dry_run && github.sha || format('refs/tags/{0}', env.RELEASE_TAG) }}
+          fetch-depth: 0
+
+      - name: Every version file says the tag, at a commit on main, and no high-priority issue holds a final release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_release_tag.py "$RELEASE_TAG"
+
+      # The tests are called workflows, and a called workflow checks out the commit the run is on. A tag push runs on
+      # the tagged commit; a run by hand must be started on the tag too:
+      #   gh workflow run release.yml --ref v0.8.3 -f tag=v0.8.3
+      - name: This run is on the tagged commit, the one its tests test
+        if: ${{ !inputs.dry_run }}
+        run: |
+          tagged=$(git rev-parse HEAD)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::This run is on $GITHUB_REF ($GITHUB_SHA), so its tests would test that commit and not $RELEASE_TAG ($tagged). Start it on the tag: gh workflow run release.yml --ref $RELEASE_TAG -f tag=$RELEASE_TAG"
+            exit 1
+          fi
+          echo "✅ This run is on $RELEASE_TAG, $tagged"
+
+      - name: Dry run
+        if: ${{ inputs.dry_run }}
+        run: echo "Dry run of $RELEASE_TAG on $GITHUB_REF ($GITHUB_SHA). No tag check, no draft, nothing uploaded."
+
+      - name: The commit checked
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # GitHub refuses to start a called workflow whose jobs, skipped ones too, ask for more than its caller gives.
+  tests:
+    name: Tests
+    needs: tag
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    uses: ./.github/workflows/nightly.yml
+
+  submodules:
+    name: Submodule pins
+    needs: tag
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        if: ${{ inputs.cli_only != true && inputs.allow_stale_tzdata != true }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+
+      - name: Every submodule pin is on its repository's default branch
+        run: |
+          set -o pipefail
+          python3 scripts/check_submodule_pins.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The release job needs this one, so a stale tz database stops the workflow before
+  # a release is created.
+  tzdata:
+    name: The realm bundles the latest tz database
+    needs: tag
+    runs-on: ubuntu-latest
+    # Its steps are skipped when stale data is allowed: the job still succeeds.
+    steps:
+      - name: Checkout code
+        if: ${{ inputs.allow_stale_tzdata != true }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
 
       - name: Compare with the tz database IANA has published
-        if: ${{ inputs.cli_only != true && inputs.allow_stale_tzdata != true }}
+        if: ${{ inputs.allow_stale_tzdata != true }}
         run: |
           set -o pipefail
           bundled=$(python3 -c "import sys; sys.path.insert(0, 'src/realm_backend'); import zonedata; print(zonedata.VERSION)")
@@ -61,117 +176,100 @@ jobs:
           fi
           echo "✅ The realm bundles tz database $bundled"
 
-  release:
-    needs: tzdata
+  # The release's packages (docs/architecture/trust-and-registry.md): every codex and extension, as a publish uploads
+  # them, in one deterministic tar, and the list of their digests (packages.lock.json). The extension bundles are built
+  # here, each from its committed package-lock.json with `npm ci --ignore-scripts` (realms files build); the job can
+  # still read and nothing more: no write permission, no token kept in the checkout. The build job takes the tar and
+  # the list as an artifact, builds no package bundle, and goes on only if the list it computes from the tar is the same.
+  packages:
+    name: The release's packages and their list
+    needs: tag
     runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.tar.outputs.sha256 }}
     permissions:
-      contents: write
-      packages: write
-
+      contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0
+          ref: ${{ needs.tag.outputs.sha }}
           submodules: recursive
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.10'
 
       - name: Set up Node.js
-        if: ${{ inputs.cli_only != true }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20'
+          node-version: '22'
+
+      - name: Build the bundles, the tar and the list
+        id: tar
+        run: |
+          pip install -e cli/
+          realms files build
+          realms files pack-packages --out "packages-${RELEASE_TAG}.tar.gz"
+          realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
+            --out "packages-${RELEASE_TAG}.lock.json"
+          echo "sha256=$(sha256sum "packages-${RELEASE_TAG}.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packages
+          path: |
+            packages-${{ env.RELEASE_TAG }}.tar.gz
+            packages-${{ env.RELEASE_TAG }}.lock.json
+          if-no-files-found: error
+
+  build:
+    name: Every file of the release
+    needs: [tag, packages]
+    runs-on: ubuntu-latest
+    outputs:
+      # Another job of the run could replace the artifact, not this output.
+      sha256: ${{ steps.files.outputs.sha256 }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.10'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
           cache: npm
 
       # scripts/pack_realm_backend.py --gzip embeds candid:service metadata with
-      # ic-wasm (scripts/embed_candid_metadata.py); same install as realms-e2e.yml.
+      # ic-wasm (scripts/embed_candid_metadata.py); same install as nightly.yml.
       - name: Install ic-wasm
-        if: ${{ inputs.cli_only != true }}
         run: |
           npm install -g @icp-sdk/ic-wasm@1.0.0
           ic-wasm --version
 
-      - name: Install dfx
-        if: ${{ inputs.cli_only != true }}
-        run: |
-          DFX_VERSION=0.32.0
-          curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
-          tar -xzf /tmp/dfx.tar.gz -C /usr/local/bin
-          rm /tmp/dfx.tar.gz
-          dfx --version
-
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install semver build twine
-          if [ "${{ inputs.cli_only }}" != "true" ]; then
-            pip install -r requirements.txt
-            pip install -e cli/
-          fi
+          python -m pip install pip==26.1.1
+          pip install build==1.6.1 twine==7.0.0
+          pip install -r requirements.txt
+          pip install -e cli/
 
-      - name: Configure dfx identity (Casals CI key)
-        if: ${{ inputs.publish_to_registry == true && inputs.cli_only != true }}
-        env:
-          CASALS_CI_PEM: ${{ secrets.CASALS_CI_PEM }}
-          IC_IDENTITY_PEM: ${{ secrets.IC_IDENTITY_PEM }}
-        run: |
-          PEM="${CASALS_CI_PEM:-$IC_IDENTITY_PEM}"
-          if [ -z "$PEM" ]; then
-            echo "::error::Neither CASALS_CI_PEM nor IC_IDENTITY_PEM is set." >&2
-            exit 1
-          fi
-          printf '%s' "$PEM" > /tmp/identity.pem
-          chmod 600 /tmp/identity.pem
-          dfx identity import ci /tmp/identity.pem --storage-mode=plaintext --force
-          dfx identity use ci
-          rm -f /tmp/identity.pem
-          echo "DFX_WARNING=-mainnet_plaintext_identity" >> "$GITHUB_ENV"
-          echo "release identity principal: $(dfx identity get-principal)"
-
-      # Bump version (or reuse the version already written to version.txt)
-      - name: Bump version
-        id: bump_version
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-
-          if [ ! -f "version.txt" ]; then
-            echo "0.1.0" > version.txt
-          fi
-
-          CURRENT_VERSION=$(cat version.txt)
-          if [ "${{ inputs.skip_version_bump }}" = "true" ]; then
-            NEW_VERSION="${CURRENT_VERSION}"
-            echo "Using pre-set version ${NEW_VERSION} (skip_version_bump)"
-          else
-            NEW_VERSION=$(python -c "import semver; v=semver.VersionInfo.parse('${CURRENT_VERSION}'); print(v.bump_${{ github.event.inputs.release_type || 'patch' }}())")
-            echo "${NEW_VERSION}" > version.txt
-            # Anchor at start-of-line so [tool.mypy] python_version is not overwritten.
-            sed -i "s/^version = \".*\"/version = \"${NEW_VERSION}\"/" cli/pyproject.toml
-            sed -i "s/^__version__ = \".*\"/__version__ = \"${NEW_VERSION}\"/" cli/realms/__init__.py
-          fi
-
-          echo "NEW_VERSION=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Check if release already exists
-        run: |
-          TAG="v${{ steps.bump_version.outputs.NEW_VERSION }}"
-          if gh release view "$TAG" &>/dev/null; then
-            echo "❌ ERROR: Release $TAG already exists!"
-            exit 1
-          fi
-          echo "✅ Release $TAG does not exist yet, proceeding..."
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Build artifacts. The base build defaults to the Cedar template, so the
-      # release WASM a new realm pulls from the registry authorizes too.
-      # The realm backend comes in two variants (AGENTS.md, "Build variants"):
+      # Build artifacts, each on its pinned basilisk template (scripts/basilisk_template.py).
+      # The realm backend comes in two variants (docs/deployment/build-variants.md):
       # production, and a test one for test and demo realms that need
       # deterministic identities. pack_realm_backend.py stamps the release tag
       # and fails the build if a production wasm holds any test-only code or a
@@ -179,10 +277,8 @@ jobs:
       # scripts/stamp_build.py, run by the Python that builds it so the
       # dependency versions are the packed ones.
       - name: Build backend WASM
-        if: ${{ inputs.cli_only != true }}
-        env:
-          RELEASE_TAG: v${{ steps.bump_version.outputs.NEW_VERSION }}
         run: |
+          export PYTHONHASHSEED=0  # one commit, one wasm: basilisk may order what it embeds by Python's hash seed
           python3 scripts/pack_realm_backend.py --variant production --version "$RELEASE_TAG" --gzip
           mv .basilisk/realm_backend/realm_backend.wasm.gz ./realm_backend.wasm.gz
           echo "✅ Backend WASM built ($(stat -c%s realm_backend.wasm.gz) bytes)"
@@ -194,32 +290,58 @@ jobs:
           python3 -m venv /tmp/marketplace-venv
           /tmp/marketplace-venv/bin/pip install -q -r src/marketplace_backend/requirements.txt
           /tmp/marketplace-venv/bin/python scripts/stamp_build.py marketplace_backend --version "$RELEASE_TAG"
-          CANISTER_CANDID_PATH="$(pwd)/src/marketplace_backend/marketplace_backend.did" \
+          MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_template.py marketplace)"  # pinned and checked, or stop
+          [ -f "$MARKETPLACE_TEMPLATE" ] || { echo "::error::marketplace template $MARKETPLACE_TEMPLATE is not a file: basilisk would pack on its own"; exit 1; }
+          BASILISK_TEMPLATE_WASM="$MARKETPLACE_TEMPLATE" CANISTER_CANDID_PATH="$(pwd)/src/marketplace_backend/marketplace_backend.did" \
             /tmp/marketplace-venv/bin/python -m basilisk marketplace_backend src/marketplace_backend/main.py
-          gzip -kf .basilisk/marketplace_backend/marketplace_backend.wasm
+          gzip -nkf .basilisk/marketplace_backend/marketplace_backend.wasm  # -n: no name or time in the header
           cp .basilisk/marketplace_backend/marketplace_backend.wasm.gz ./marketplace_backend.wasm.gz
           echo "✅ Marketplace WASM built ($(stat -c%s marketplace_backend.wasm.gz) bytes)"
 
       - name: Generate Candid declarations
-        if: ${{ inputs.cli_only != true }}
         run: |
           mkdir -p src/realm_frontend/src/lib/declarations
           cp -r src/declarations/realm_backend src/realm_frontend/src/lib/declarations/realm_backend
           cp src/realm_backend/realm_backend.did ./realm_backend.did
           echo "✅ Candid declarations copied, DID file ready"
 
-      - name: Build frontend
-        if: ${{ inputs.cli_only != true }}
+      # The packages job's tar and list. No package bundle is built here: the list is computed again from the tar, and
+      # the release stops if it differs from the one that job wrote. Both are then signed with the other assets; the packages are
+      # published from the tar (`realms files publish-packages`), so the registry gets the bytes the list names.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+
+      - name: The release's list of packages, computed again from its tar
+        env:
+          PACKED: ${{ needs.packages.outputs.sha256 }}
         run: |
-          # Workspace install from the repo root (same recipe as realms-e2e.yml):
-          # installing inside src/realm_frontend hoists @sveltejs/kit to the root
+          echo "$PACKED  packages-${RELEASE_TAG}.tar.gz" | sha256sum --check --strict
+          realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
+            --out "$RUNNER_TEMP/packages.lock.json"
+          if ! cmp "$RUNNER_TEMP/packages.lock.json" "packages-${RELEASE_TAG}.lock.json"; then
+            echo "::error::The packages job's list is not the one its tar gives"
+            exit 1
+          fi
+
+      - name: Build frontend
+        run: |
+          # Workspace install from the repo root, exactly as package-lock.json says (the unit job of pr.yml
+          # installs the same way): installing inside src/realm_frontend hoists @sveltejs/kit to the root
           # while vite stays nested, and kit then cannot resolve vite. The
           # frontend imports @realmsgos/extension-bridge from its dist/, so build
-          # that workspace package first. No REALMS_BUILD_VARIANT = production.
-          npm install --legacy-peer-deps
+          # that workspace package first. No REALMS_BUILD_VARIANT = production. No install script of a
+          # dependency runs: the build needs none (esbuild and rollup run from their platform packages).
+          npm ci --ignore-scripts
           npm run build --workspace packages/extension-bridge
-          (cd src/realm_frontend && npm run build && test -f dist/index.html)
+          # The page runs inside itself only the extensions the release's list names (docs/architecture/sandboxing.md),
+          # so it is built with the list checked above, and each listed extension's digest must be in the bundle.
+          lock="$GITHUB_WORKSPACE/packages-${RELEASE_TAG}.lock.json"
+          (cd src/realm_frontend && REALMS_PACKAGES_LOCK="$lock" npm run build && test -f dist/index.html)
           python3 scripts/check_frontend_variant.py src/realm_frontend/dist production
+          for digest in $(python3 -c 'import json, sys; print(" ".join(p["digest"] for p in json.load(open(sys.argv[1]))["packages"] if p["kind"] == "extension"))' "$lock"); do
+            grep -rqF "$digest" src/realm_frontend/dist/_app || { echo "::error::the realm page does not vouch for $digest of the list"; exit 1; }
+          done
           # A Casals asset bundle (Casals/docs/BUNDLES.md): canonical tarball with
           # manifest.json inside; its *bundle hash* is what a sheet pins in
           # registry.publish[].sha256 and what /files → Upload bundle verifies.
@@ -229,38 +351,68 @@ jobs:
           (cd /tmp/casals && python3 -m casals_cli.bundle "$GITHUB_WORKSPACE/src/realm_frontend/dist" \
              -o "$GITHUB_WORKSPACE/realm_frontend.tar.gz" --manifest "$GITHUB_WORKSPACE/realm_frontend.manifest.json")
           echo "✅ Frontend bundle built ($(stat -c%s realm_frontend.tar.gz) bytes)"
-          # Alpha: this one bundle serves every environment, and the account pages
-          # (My Purchases, Upload, Developer) are not open yet. Drop the flag when they are.
-          (cd src/marketplace_frontend && VITE_ACCOUNT_ALPHA=true npm run build && test -f dist/index.html)
+          # Alpha: this one bundle serves every environment, and My Purchases is not
+          # open yet. Drop the flag when it is.
+          (cd src/marketplace_frontend && VITE_ALPHA_RELEASE=true npm run build && test -f dist/index.html)
           (cd /tmp/casals && python3 -m casals_cli.bundle "$GITHUB_WORKSPACE/src/marketplace_frontend/dist" \
              -o "$GITHUB_WORKSPACE/marketplace_frontend.tar.gz" --manifest "$GITHUB_WORKSPACE/marketplace_frontend.manifest.json")
           echo "✅ Marketplace bundle built ($(stat -c%s marketplace_frontend.tar.gz) bytes)"
 
       - name: Fetch token wasm
-        if: ${{ inputs.cli_only != true }}
         run: |
           # Neither is built here, and a release asset can be replaced under its tag, so each download must have
-          # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.6.0, the build of
-          # 1 Nov that main has fetched since #453 (its release is unsigned; module 4944db4e...). The NFT is still
+          # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.7.0-rc2 (icp-cli build, PYTHONHASHSEED=4): basilisk 0.11,
+          # so an ic-tokens v0.1.0 ledger (staging 3k3jj, production cv35p) keeps its data on upgrade, and an upgrade
+          # that finds no ledger is refused (ic-python-token#5; its release is unsigned; module 70bd2798...). Never
+          # v0.6.0 over those ledgers: it starts empty. The NFT is still
           # ic-tokens v0.1.0: the bytes v0.8.0-rc3's signed checksums list as its module.
-          curl -fsSL "https://github.com/smart-social-contracts/ic-python-token/releases/download/v0.6.0/token_backend.wasm.gz" \
+          curl -fsSL "https://github.com/smart-social-contracts/ic-python-token/releases/download/${TOKEN_RELEASE}/token_backend.wasm.gz" \
             -o token_backend.wasm.gz
-          curl -fsSL "https://github.com/smart-social-contracts/ic-tokens/releases/download/v0.1.0/nft_backend.wasm" \
+          curl -fsSL "https://github.com/smart-social-contracts/ic-tokens/releases/download/${NFT_RELEASE}/nft_backend.wasm" \
             -o nft_backend.wasm
           sha256sum -c - <<'SUMS'
-          8a7723ad8a2ff61993d730a2bbd149b40725d4cf564e7e9ba142c84baca1cbc2  token_backend.wasm.gz
+          99770aa1310e3eb539a8a419891a38064d7fff5ed8fd34084b70e0f50ae1145a  token_backend.wasm.gz
           abea08d97de800d4e299545be786dd02c9c6a7d93aaccc3770a08c213dfa484b  nft_backend.wasm
           SUMS
           # -n: no name or time in the archive, so the same wasm always gives the same .gz
           gzip -nkf nft_backend.wasm
+          mv token_backend.wasm.gz "token-backend-${TOKEN_RELEASE}.wasm.gz"
+          mv nft_backend.wasm.gz "nft-backend-${NFT_RELEASE}.wasm.gz"
+
+      # The CLI's wheel and sdist are release assets like the wasms, so the signed
+      # checksum file covers them; release-verify.yml uploads exactly these files
+      # to PyPI once the signature checks out. It downloads them by the names
+      # checked here, realms_gos-*, which no other asset starts with.
+      # The CLI packs what cli/realms links to (src/, scripts/, the submodules) with package data "*",
+      # so built in this tree it would take in the frontends' node_modules, .svelte-kit and dist, and the
+      # submodules' contents: v0.8.2's first draft did, a 34.7 MB wheel. It is built from `git archive`
+      # of the commit instead: the tracked files without submodules, what PyPI got up to 0.8.1.
+      - name: Build the CLI
+        run: |
+          tree="$RUNNER_TEMP/cli-tree"
+          mkdir "$tree"
+          git archive HEAD | tar -x -C "$tree"
+          python -m build "$tree/cli" --outdir cli-dist
+          leaked=$({ unzip -Z1 cli-dist/*.whl; tar -tzf cli-dist/*.tar.gz; } | grep -E '/(node_modules|\.svelte-kit)/' || true)
+          if [ -n "$leaked" ]; then
+            echo "::error::The CLI build packed build outputs, e.g. $(echo "$leaked" | sed -n 1p)"
+            exit 1
+          fi
+          # The version as setuptools writes it in file names: v0.8.2-rc1 builds 0.8.2rc1.
+          version=$(python -c 'import sys; from packaging.version import Version; print(Version(sys.argv[1]))' "${RELEASE_TAG#v}")
+          expected="realms_gos-${version}-py3-none-any.whl realms_gos-${version}.tar.gz"
+          built=$(cd cli-dist && printf '%s\n' * | LC_ALL=C sort | xargs)
+          if [ "$built" != "$expected" ]; then
+            echo "::error::The CLI build made '$built', not '$expected': release-verify.yml downloads realms_gos-*.whl and realms_gos-*.tar.gz"
+            exit 1
+          fi
+          twine check cli-dist/*
 
       # The tag is already in the download URL. The filename carries it too, so a
       # downloaded copy is identifiable: realm-backend-v0.6.0.wasm.gz. v0.6.0 and
-      # older releases keep the unversioned names they were published with.
+      # older releases keep the unversioned names they were published with. The two
+      # ledgers already have their own version in the name, not this release's.
       - name: Stamp the release version on artifact names
-        if: ${{ inputs.cli_only != true }}
-        env:
-          RELEASE_TAG: v${{ steps.bump_version.outputs.NEW_VERSION }}
         run: |
           stamp() {
             local src="$1"
@@ -279,17 +431,12 @@ jobs:
             realm_frontend.manifest.json \
             marketplace_backend.wasm.gz \
             marketplace_frontend.tar.gz \
-            marketplace_frontend.manifest.json \
-            token_backend.wasm.gz \
-            nft_backend.wasm.gz
+            marketplace_frontend.manifest.json
           do
             stamp "$src"
           done
 
       - name: Compute release asset checksums
-        if: ${{ inputs.cli_only != true }}
-        env:
-          RELEASE_TAG: v${{ steps.bump_version.outputs.NEW_VERSION }}
         run: |
           stamp() {
             local src="$1"
@@ -303,11 +450,15 @@ jobs:
           for src in realm_backend.wasm.gz realm_backend_test.wasm.gz realm_backend.did realm_frontend.tar.gz \
                      realm_frontend.manifest.json \
                      marketplace_backend.wasm.gz marketplace_frontend.tar.gz \
-                     marketplace_frontend.manifest.json \
-                     token_backend.wasm.gz nft_backend.wasm.gz; do
+                     marketplace_frontend.manifest.json; do
             f="$(stamp "$src")"
             [ -f "$f" ] && sha256sum "$f" >> "$CHECKSUMS"
           done
+          {
+            sha256sum "token-backend-${TOKEN_RELEASE}.wasm.gz" "nft-backend-${NFT_RELEASE}.wasm.gz"
+            sha256sum "packages-${RELEASE_TAG}.lock.json" "packages-${RELEASE_TAG}.tar.gz"
+            (cd cli-dist && sha256sum realms_gos-*)
+          } >> "$CHECKSUMS"
           cat "$CHECKSUMS"
           RELEASE_TAG="$RELEASE_TAG" python3 - << 'PY' >> "$CHECKSUMS"
           import gzip, hashlib, json, os, pathlib
@@ -323,8 +474,9 @@ jobs:
               man = json.load(open(published.replace(".tar.gz", ".manifest.json")))
               print(f"{man['bundle_sha256']}  {published} (bundle)")
           print("# module sha256 (decompressed wasm; pin this on registry.wasms)")
-          for name in ("realm_backend.wasm.gz", "realm_backend_test.wasm.gz", "marketplace_backend.wasm.gz", "token_backend.wasm.gz", "nft_backend.wasm.gz"):
-              published = stamped(name)
+          wasms = [stamped(n) for n in ("realm_backend.wasm.gz", "realm_backend_test.wasm.gz", "marketplace_backend.wasm.gz")]
+          wasms += [f"token-backend-{os.environ['TOKEN_RELEASE']}.wasm.gz", f"nft-backend-{os.environ['NFT_RELEASE']}.wasm.gz"]
+          for published in wasms:
               data = gzip.decompress(pathlib.Path(published).read_bytes())
               print(f"{hashlib.sha256(data).hexdigest()}  {published} (module)")
           PY
@@ -333,103 +485,244 @@ jobs:
           echo "Backend checksum: ${BACKEND_HASH}"
           echo "Frontend tarball checksum: ${FRONTEND_HASH}"
 
-      # A CLI-only run has no release assets to sign, so it publishes the CLI
-      # here. Full releases publish it from release-verify.yml once the
-      # signed release is published.
-      - name: Build and publish CLI to PyPI (CLI only)
-        if: ${{ inputs.cli_only == true }}
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+      - name: Put the files together
+        id: files
         run: |
-          cd cli
-          PYPROJECT_VERSION=$(grep -Po '^version = "\K[^"]*' pyproject.toml)
-          INIT_VERSION=$(grep -Po '(?<=__version__ = ")[^"]*' realms/__init__.py)
-          if [ "$PYPROJECT_VERSION" != "$INIT_VERSION" ]; then
-            echo "ERROR: Version mismatch between pyproject.toml and __init__.py"
+          mkdir files
+          mv ./*"-${RELEASE_TAG}".* token-backend-*.wasm.gz nft-backend-*.wasm.gz cli-dist/realms_gos-* files/
+          echo "sha256=$(sha256sum "files/checksums-${RELEASE_TAG}.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: files/
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    name: Install the built files
+    needs: [tag, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: files
+
+      - name: The files are the ones the build job made, and no other
+        id: wheel
+        working-directory: files
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$BUILT  checksums-${RELEASE_TAG}.txt" | sha256sum --check --strict
+          grep -E '^[0-9a-f]{64}  [^ ]+$' "checksums-${RELEASE_TAG}.txt" > "$RUNNER_TEMP/listed"
+          sha256sum --check --strict "$RUNNER_TEMP/listed"
+          diff <({ awk '{print $2}' "$RUNNER_TEMP/listed"; echo "checksums-${RELEASE_TAG}.txt"; } | sort) <(printf '%s\n' * | sort)
+          echo "path=$(ls "$PWD"/realms_gos-*.whl)" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/onboarding
+        with:
+          cli-source: wheel
+          cli-wheel: ${{ steps.wheel.outputs.path }}
+          realm-files: ${{ github.workspace }}/files
+
+  # Runs whatever the tests did, unless the run was cancelled: then it is skipped, and so is the release job, which
+  # needs it to have succeeded. A final: exits 1 unless every test, and every job inside one, succeeded. A candidate: passes,
+  # and hands on the table for the draft's text, unless a BLOCKING test (the submodule pins) did not pass.
+  gate:
+    name: Every test of the commit passed
+    needs: [tag, tests, submodules, install]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    outputs:
+      passed: ${{ steps.gate.outputs.passed }}
+      table: ${{ steps.gate.outputs.table }}
+    steps:
+      - name: Checkout the gate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            scripts/release_gate.py
+            scripts/check_release_tag.py
+          sparse-checkout-cone-mode: false
+
+      # The latest attempt of each job, so a re-run of the failed jobs is judged on what it re-ran. If the list
+      # cannot be read, the file is left out and the gate says so.
+      - name: This run's jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+               --jq '.jobs[] | {name, status, conclusion, html_url}' > "$RUNNER_TEMP/jobs.jsonl"; then
+            echo "::error::Could not list this run's jobs"
+            rm -f "$RUNNER_TEMP/jobs.jsonl"
+          fi
+
+      - name: Every test of the commit passed
+        id: gate
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          NEEDS: ${{ toJSON(needs) }}
+          SHA: ${{ needs.tag.outputs.sha }}
+          JOBS_FILE: ${{ runner.temp }}/jobs.jsonl
+          # Each test: its job id above = its name.
+          TESTS: |
+            tests=Tests
+            submodules=Submodule pins
+            install=Install the built files
+          SKIP_ALLOWED: |
+            Tests / pins
+            Tests / issue
+          BLOCKING: |
+            submodules
+        run: python3 scripts/release_gate.py
+
+      # The tag job asked an hour ago, and a re-run of the failed jobs does not repeat it.
+      - name: Still no high-priority issue holds a final release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_release_tag.py --issues "$RELEASE_TAG"
+
+  # Runs only when tag, tzdata, build and the gate each succeeded, each by name, because the default rule (success())
+  # also looks at the jobs before the gate: a release candidate's failed test would skip its draft.
+  release:
+    needs: [tag, tzdata, build, gate]
+    if: >-
+      ${{ !cancelled()
+          && needs.tag.result == 'success'
+          && needs.tzdata.result == 'success'
+          && needs.build.result == 'success'
+          && needs.gate.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      # The gate's own verdict, read again: a final goes on only if the gate says every test passed, so a gate that
+      # was made to pass some other way (continue-on-error, an `if:` here) still stops it.
+      - name: A final release passed every test
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          PASSED: ${{ needs.gate.outputs.passed }}
+        run: |
+          if [ "$FINAL" != false ] && [ "$PASSED" != true ]; then
+            echo "::error::$RELEASE_TAG is a final release and the gate did not say every test passed"
             exit 1
           fi
-          python -m build
-          twine check dist/*
-          twine upload dist/*
-          echo "✅ CLI published to PyPI: v${{ steps.bump_version.outputs.NEW_VERSION }}"
+          echo "final=$FINAL, every test passed: $PASSED"
 
-      # The tag is created when the draft is published, at this commit, so it
-      # carries the bumped version files the PyPI build reads.
-      - name: Commit and push version changes
-        id: version_commit
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/release-notes
+
+      - name: Check if release already exists
+        if: ${{ !inputs.dry_run }}
         run: |
-          if [ -f ".github/RELEASE_NOTES_NEXT.md" ]; then
-            cp .github/RELEASE_NOTES_NEXT.md "$RUNNER_TEMP/release-notes.md"
-          else
-            : > "$RUNNER_TEMP/release-notes.md"
+          TAG="$RELEASE_TAG"
+          if gh release view "$TAG" &>/dev/null; then
+            echo "❌ ERROR: Release $TAG already exists!"
+            exit 1
           fi
-          git add version.txt cli/pyproject.toml cli/realms/__init__.py
-          if [ -f ".github/RELEASE_NOTES_NEXT.md" ]; then
-            git rm .github/RELEASE_NOTES_NEXT.md
+          echo "✅ Release $TAG does not exist yet, proceeding..."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: files
+
+      - name: The files are the ones the build job made, and no other
+        working-directory: files
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$BUILT  checksums-${RELEASE_TAG}.txt" | sha256sum --check --strict
+          grep -E '^[0-9a-f]{64}  [^ ]+$' "checksums-${RELEASE_TAG}.txt" > "$RUNNER_TEMP/listed"
+          sha256sum --check --strict "$RUNNER_TEMP/listed"
+          diff <({ awk '{print $2}' "$RUNNER_TEMP/listed"; echo "checksums-${RELEASE_TAG}.txt"; } | sort) <(printf '%s\n' * | sort)
+
+      # The version PR adds the release's summary as .github/release-notes/<tag>.md.
+      # Named by the tag, so an older release's notes are never taken by mistake.
+      # A release candidate's text also says how each test did (the gate's table), as its tests do not hold it back.
+      - name: Find the release notes
+        id: notes
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          TABLE: ${{ needs.gate.outputs.table }}
+        run: |
+          notes=".github/release-notes/${RELEASE_TAG}.md"
+          if [ ! -f "$notes" ]; then
+            echo "No $notes: the draft has no summary"
+            notes=""
           fi
-          if git diff --cached --quiet; then
-            echo "No version or release-notes changes to commit"
-          else
-            git commit -m "chore: bump version to ${{ steps.bump_version.outputs.NEW_VERSION }}"
-            git remote set-url origin https://${{ secrets.PAT_GITHUB }}@github.com/${{ github.repository }}.git
-            git push origin
-            echo "✅ Version changes committed and pushed"
+          if [ "$FINAL" = false ]; then
+            body="$RUNNER_TEMP/release-body.md"
+            { if [ -n "$notes" ]; then cat "$notes"; printf '\n\n'; fi; printf '%s\n' "$TABLE"; } > "$body"
+            notes="$body"
           fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [ -n "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+            { echo "## The draft's text"; echo; cat "$notes"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Create GitHub Release
-        if: ${{ inputs.cli_only != true }}
         id: create_release
-        uses: softprops/action-gh-release@v2
+        if: ${{ !inputs.dry_run }}
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          tag_name: v${{ steps.bump_version.outputs.NEW_VERSION }}
-          target_commitish: ${{ steps.version_commit.outputs.sha }}
-          name: Release v${{ steps.bump_version.outputs.NEW_VERSION }}
-          body_path: ${{ runner.temp }}/release-notes.md
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Release ${{ env.RELEASE_TAG }}
+          body_path: ${{ steps.notes.outputs.path }}
           # Stays a draft until the checksum file is signed with the release key
           # (smart-social-contracts/.github scripts/sign-release.sh).
           draft: true
           fail_on_unmatched_files: true
           files: |
-            realm-backend-v${{ steps.bump_version.outputs.NEW_VERSION }}.wasm.gz
-            realm-backend-test-v${{ steps.bump_version.outputs.NEW_VERSION }}.wasm.gz
-            realm-backend-v${{ steps.bump_version.outputs.NEW_VERSION }}.did
-            realm-frontend-v${{ steps.bump_version.outputs.NEW_VERSION }}.tar.gz
-            realm-frontend-v${{ steps.bump_version.outputs.NEW_VERSION }}.manifest.json
-            token-backend-v${{ steps.bump_version.outputs.NEW_VERSION }}.wasm.gz
-            nft-backend-v${{ steps.bump_version.outputs.NEW_VERSION }}.wasm.gz
-            marketplace-backend-v${{ steps.bump_version.outputs.NEW_VERSION }}.wasm.gz
-            marketplace-frontend-v${{ steps.bump_version.outputs.NEW_VERSION }}.tar.gz
-            marketplace-frontend-v${{ steps.bump_version.outputs.NEW_VERSION }}.manifest.json
-            checksums-v${{ steps.bump_version.outputs.NEW_VERSION }}.txt
+            files/realm-backend-${{ env.RELEASE_TAG }}.wasm.gz
+            files/realm-backend-test-${{ env.RELEASE_TAG }}.wasm.gz
+            files/realm-backend-${{ env.RELEASE_TAG }}.did
+            files/realm-frontend-${{ env.RELEASE_TAG }}.tar.gz
+            files/realm-frontend-${{ env.RELEASE_TAG }}.manifest.json
+            files/token-backend-${{ env.TOKEN_RELEASE }}.wasm.gz
+            files/nft-backend-${{ env.NFT_RELEASE }}.wasm.gz
+            files/marketplace-backend-${{ env.RELEASE_TAG }}.wasm.gz
+            files/marketplace-frontend-${{ env.RELEASE_TAG }}.tar.gz
+            files/marketplace-frontend-${{ env.RELEASE_TAG }}.manifest.json
+            files/realms_gos-*
+            files/packages-${{ env.RELEASE_TAG }}.lock.json
+            files/packages-${{ env.RELEASE_TAG }}.tar.gz
+            files/checksums-${{ env.RELEASE_TAG }}.txt
 
-      # Publish the release artifacts to the production file_registry (the
-      # installer serves realms from it). The registry id is the operator
-      # inventory's (canister_ids.json, written by `casals export`).
-      - name: Publish to file_registry — production
-        if: ${{ inputs.publish_to_registry == true && inputs.cli_only != true }}
+      - name: Dry run summary
+        if: ${{ inputs.dry_run }}
         run: |
-          python3 scripts/publish_build.py \
-            --environment production \
-            --family realm \
-            --component both \
-            --version ${{ steps.bump_version.outputs.NEW_VERSION }} \
-            --identity ci
+          echo "Dry run of $RELEASE_TAG on $GITHUB_SHA: tested and built. No draft, nothing uploaded. Built:"
+          cat "files/checksums-${RELEASE_TAG}.txt"
 
       - name: Summary
+        if: ${{ !inputs.dry_run }}
         run: |
           echo "═══════════════════════════════════════════════════════"
-          echo " Release v${{ steps.bump_version.outputs.NEW_VERSION }} complete"
-          if [ "${{ inputs.cli_only }}" = "true" ]; then
-            echo " PyPI:   https://pypi.org/project/realms-gos/${{ steps.bump_version.outputs.NEW_VERSION }}/"
-            echo " scope: CLI / PyPI only"
-          else
-            echo " Draft:  ${{ steps.create_release.outputs.url }}"
-            echo " Sign and publish: sign-release.sh ${{ github.repository }} v${{ steps.bump_version.outputs.NEW_VERSION }}"
-            echo " PyPI follows from release-verify.yml once the signature checks out."
-          fi
-          if [ "${{ inputs.publish_to_registry }}" = "true" ]; then
-            echo " file_registry: published to production"
-          fi
+          echo " Release $RELEASE_TAG complete"
+          echo " Draft:  ${{ steps.create_release.outputs.url }}"
+          echo " Sign and publish: sign-release.sh ${{ github.repository }} $RELEASE_TAG"
+          echo " PyPI follows from release-verify.yml once the signature checks out."
           echo "═══════════════════════════════════════════════════════"

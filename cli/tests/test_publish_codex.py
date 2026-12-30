@@ -20,7 +20,7 @@ def test_unified_codex_publish_uses_ext_namespace_prefix():
                 },
                 fh,
             )
-        with open(os.path.join(tmp, "backend", "entry.py"), "w") as fh:
+        with open(os.path.join(tmp, "backend", "hooks.py"), "w") as fh:
             fh.write("# codex backend\n")
 
         with patch(

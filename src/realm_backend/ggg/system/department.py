@@ -1,4 +1,4 @@
-from ic_python_db import Boolean, ManyToMany, ManyToOne, OneToMany, OneToOne, String
+from ic_python_db import Boolean, Integer, ManyToMany, ManyToOne, OneToMany, OneToOne, String
 
 from core.db import Json, Row
 from core.ratio import PERCENT
@@ -33,3 +33,13 @@ class Department(Row):
             if "quorum_percent" in policy:
                 policy["quorum"] = policy.pop("quorum_percent") * PERCENT
         return obj
+
+
+class RetiredDepartment(Row):
+    """The name of a department that was deleted (api.orgs.department_delete): what was filed with it, its documents
+    and the grants to it name it by its name, so no other department takes it unless the root makes it again. A row
+    each, so that no number of them crowds anything else out."""
+
+    __alias__ = "id"
+    id = String()  # the name
+    retired_at = Integer(default=0)

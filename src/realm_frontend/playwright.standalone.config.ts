@@ -17,6 +17,9 @@ export default defineConfig({
 	use: {
 		// The run has no retries, so 'on-first-retry' would record nothing: a trace is kept for failures only.
 		trace: 'retain-on-failure',
+		// A click, fill or selection waits at most 2 minutes for its element, not the whole test: a control that never
+		// becomes usable fails its test then.
+		actionTimeout: 2 * 60 * 1000,
 		screenshot: 'on',
 		video: 'on',
 		headless: true,
@@ -24,11 +27,18 @@ export default defineConfig({
 	},
 	// The specs share one realm, which the wizard spec launches and the others use. That works only because there is
 	// one worker and the projects run in this list's order: a failure of the wizard spec shows up in all of them.
-	projects: ['wizard', 'proposals', 'extensions-ops', 'justice', 'tax', 'budget', 'land'].map(
-		(name) => ({
-			name,
-			testMatch: `${name}.spec.ts`,
-			use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } }
-		})
-	)
+	projects: [
+		'wizard',
+		'proposals',
+		'root-vote',
+		'extensions-ops',
+		'justice',
+		'tax',
+		'budget',
+		'land'
+	].map((name) => ({
+		name,
+		testMatch: `${name}.spec.ts`,
+		use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } }
+	}))
 });

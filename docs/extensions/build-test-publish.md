@@ -1,18 +1,19 @@
 # Build, test and publish an extension
 
-From an empty folder to an extension installed in a realm. You need Python 3.10+, Node 20+ and the
+From an empty folder to an extension installed in a realm. You need Python 3.10+, Node 22+ and the
 CLI (`pip install realms-gos`).
 
 ## 1. Scaffold
 
 ```bash
-realms new extension hello            # or: npm create realms-extension hello
+realms new extension hello            # or: npm create @realmsgos/extension hello
 cd hello
 ```
 
-You get `manifest.json`, `backend/entry.py` and a Svelte `frontend/`. The scaffold still writes the
-previous contract (see [Status of the contract](README.md#status-of-the-contract)); for the current
-one, make the files look like this:
+You get `manifest.json`, `backend/entry.py` and a Svelte `frontend/`, in the current contract (see
+[Status of the contract](README.md#status-of-the-contract)): a `greet(name="")` the page's hello
+button calls. The files below are a fuller example, whose `greet` reads the member's nickname through
+a declared operation:
 
 ```json
 {
@@ -90,7 +91,7 @@ pytest tests
 Also check that every operation the backend calls is in `operations`: an undeclared one returns
 `{"ok": false, ...}` in a realm.
 
-To test against the real realm logic (Cedar, permissions, sandbox), write a test in realms-gos'
+To test against the real realm logic (permissions, sandbox), write a test in realms-gos'
 `tests/ggg` the way [`test_extensions.py`](../../tests/ggg/test_extensions.py) does: it serves the
 package from a fake registry, installs it and calls it as different members. See
 [Testing](../development/testing.md).
@@ -105,14 +106,15 @@ realms local status                   # prints the UI URL; open /extensions/hell
 ```
 
 `publish` uploads the package to the local file registry; `--install` runs `extension_install`.
-The local realm trusts any code, so no review is needed. Publish again after each change, with a
-new `version`. See [Getting started](../getting-started.md).
+The local realm keeps marketplace approval on, and what you publish yourself needs no review: the tool computes the
+package's digest over the files the realm will take and names it as the install's `checksum`. In setup the founder's
+call approves it; after the launch the tool files a realm-wide proposal that names it and votes for it as the founder
+([Locally](../architecture/trust-and-registry.md#locally)). Publish again after each change, with a new `version`. See
+[Getting started](../getting-started.md).
 
 > **Note.** `realms local start` deploys the **released** realm that matches your CLI version
-> (`--version` picks another tag). No release has this contract yet (the latest, v0.8.0-rc2,
-> predates it), so until the next release the local realm runs the
-> [previous contract](README.md#status-of-the-contract). Until then, step 3's realm tests are
-> the way to check an extension against the current backend.
+> (`--version` picks another tag). Releases after v0.8.0-rc2 run this contract; v0.8.0-rc2 and earlier run the
+> [previous contract](README.md#status-of-the-contract).
 
 ## 5. Publish for real realms
 
@@ -128,10 +130,16 @@ approved, or that they pinned by checksum. See
    realms extension publish --source-dir ./hello --registry <file_registry id> --network ic --identity <you>
    ```
 
-3. **Review.** A marketplace reviewer approves the listing (`review_listing`), which stamps the
-   approval onto the registry namespace.
-4. **Install.** A realm runs `extension_install {"extension": "hello", "version": "1.0.0"}`. It is
+3. **Review.** Another marketplace reviewer (nobody reviews their own listing) approves the version on offer
+   (`review_package`), naming the package digest of the files it saw; the registry records the approval only for the
+   digest of the files it holds ([What a review vouches for](../architecture/trust-and-registry.md#what-a-review-vouches-for)).
+4. **Install.** A realm runs `extension_install {"extension": "hello", "version": "1.0.0"}`, or the Package Manager
+   runs it with the address and checksum of the package's `realms-package.json`, which the publish printed. It is
    governed: in a realm with a root policy, this becomes a vote.
+
+A package can also be at another https address, such as a GitHub repository at a commit: write it with
+`realms extension package-files --source-dir ./hello --package-path ./out`, commit `./out`, and give the realm the
+address of its `realms-package.json` and the checksum printed. A realm that requires approval has to pin that checksum.
 
 A new version is a new namespace (`ext/hello/1.0.1`) and needs its own approval.
 

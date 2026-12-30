@@ -269,6 +269,7 @@ def test_f_two_requests_sent_together_for_one_day_make_one_signature_and_the_sec
     before = balance(net, capital)
     replies = capital.finish(capital.submit("journal_sign", {"day": day}), capital.submit("journal_sign", {"day": day}))
     spent = before - balance(net, capital)
+    replies.sort(key=lambda r: r["status"] != "signed")  # the subnet takes messages sent together in any order
     assert [r["status"] for r in replies] == ["signed", "pending"] and "proof" not in replies[1]
     assert abs(spent - FEE) < SLACK, spent  # one signature, not two
     assert replies[0]["proof"] == proof_of(capital, day) and reference_valid(replies[0]["proof"])

@@ -67,6 +67,11 @@ class Realm:
         return self.context.get("now", 0)
 
     @property
+    def today(self):
+        """The date in the realm's time zone, YYYY-MM-DD."""
+        return self.context.get("today", "")
+
+    @property
     def stage(self):
         return self.info.get("status", "")
 
@@ -116,6 +121,24 @@ class Realm:
     def configure(self, **fields):
         return self.effect("realm_configure", **fields)
 
+    @property
+    def voting(self):
+        """The realm's voting rules: `voting_window`, and `voting_threshold` and `voting_quorum` once somebody set them."""
+        return self.context.get("voting") or {}
+
+    @property
+    def memory(self):
+        """What a run of this codex, of this version or an earlier one, last kept with `remember`."""
+        return self.context.get("memory") or {}
+
+    def remember(self, memory):
+        return self.effect("codex_remember", memory=memory)
+
+    def schedule(self, fn, every=3600):
+        """Run the codex's own function ``fn``, a @hook the manifest lists in `hooks`, now and every ``every`` seconds;
+        asked again, ``every`` seconds after its last run."""
+        return self.effect("codex_task_schedule", hook=fn.__name__, every=every)
+
     def bill_members(self, amount, reason, title, body):
         """An invoice and a notice to every active member who is not an admin; returns how many."""
         billed = 0
@@ -134,7 +157,8 @@ class Realm:
 
     def seed(self):
         """The codex's `seed`: departments with fund, policy and positions, then the courts of the justice
-        department. Departments that exist are left alone, so it can run again."""
+        department. Departments that exist are left alone, so it can run again; the policy the codex declares for
+        one, such as the root department the realm starts with, the realm itself sets when it installs the codex."""
         seed = self.setting("seed", {})
         existing = set(d["id"] for d in self.every("department_list", "departments"))
         for d in seed.get("departments", []):

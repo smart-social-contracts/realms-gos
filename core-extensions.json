@@ -1,5 +1,5 @@
 {
-  "$comment": "Authoritative list of core extensions — owned by Realms core, not extension manifests. Keep in sync with src/realm_backend/core/core_extensions.py and gos-as-a-service realm_registry_frontend extensions-config.json (tier: core).",
+  "$comment": "Authoritative list of core extensions — owned by Realms core, not extension manifests. The setup wizard installs them on every realm (src/realm_frontend/src/lib/setup/api.ts) and `realms local start` publishes them to the local registry (cli/realms/cli/commands/local.py, read at the release tag).",
   "core_extensions": [
     "public_dashboard",
     "member_dashboard",

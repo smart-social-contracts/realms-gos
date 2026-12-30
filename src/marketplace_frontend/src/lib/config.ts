@@ -1,10 +1,10 @@
-import { accountPagesAlpha } from './accountAlpha.ts';
+import { isAlphaRelease } from './alphaRelease.ts';
 
 // Build-time + runtime configuration for the marketplace frontend.
 //
-// Values are injected by Vite at build time from the dfx-generated
-// .env file (see vite.config.js: the ``CANISTER_*`` and ``DFX_*`` env
-// vars are exposed via vite-plugin-environment).
+// Values are injected by Vite at build time from the build's environment
+// (see vite.config.js: the ``CANISTER_*`` and ``DFX_*`` env vars are
+// exposed via vite-plugin-environment).
 
 const env = (typeof process !== 'undefined' && (process as any).env) || ({} as Record<string, string | undefined>);
 
@@ -53,7 +53,7 @@ export async function resolveCasalsUrlLive(): Promise<string> {
   );
   if (!marketplace || typeof window === 'undefined') return '';
   try {
-    const { Actor, HttpAgent } = await import('@dfinity/agent');
+    const { Actor, HttpAgent } = await import('@icp-sdk/core/agent');
     const agent = new HttpAgent({ host: 'https://icp-api.io' });
     const actor = Actor.createActor(
       ({ IDL }) =>
@@ -89,48 +89,68 @@ export const CONFIG = {
   // Off-chain billing service that handles credit-card → Stripe → license payment.
   // Plan §4.3.1 names this BILLING_SERVICE_URL; we also accept the
   // VITE_-prefixed form so it can be set per Vite's standard env-loader
-  // convention without needing the dfx-style CANISTER_ prefix.
-  billing_service_url:
-    pick('BILLING_SERVICE_URL', 'VITE_BILLING_SERVICE_URL') || 'https://billing.realmsgos.dev',
+  // convention without needing the CANISTER_ prefix. No default: a build
+  // that names none has no card payment, rather than one sent to an address
+  // nobody vouched for.
+  billing_service_url: pick('BILLING_SERVICE_URL', 'VITE_BILLING_SERVICE_URL'),
 
   // Per-environment landing page metadata (set at build time for demo/staging/test).
   env_name: pick('VITE_ENV_NAME'),
   portal_url: pick('VITE_PORTAL_URL'),
   realms_version: pick('VITE_REALMS_VERSION'),
 
-  // The community forum (forum.realmsgos.org), linked from the nav only when the
-  // sheet's canister_ids.js names it: the forum is deployed on its own schedule,
-  // and a link to an origin that is not live yet is a broken link.
+  // Linked from the nav only on a site whose canister_ids.js names its forum.
   forum_url: runtimeSetting('forum_url'),
 };
 
-/** Account pages stay visible but inert. On for staging/demo/test unless overridden. */
-export const ACCOUNT_ALPHA: boolean = accountPagesAlpha({
-  accountAlpha: pick('VITE_ACCOUNT_ALPHA'),
+/** My Purchases stays visible but inert. On for staging/demo/test unless overridden. */
+export const ALPHA_RELEASE: boolean = isAlphaRelease({
+  alphaRelease: pick('VITE_ALPHA_RELEASE'),
   envName: pick('VITE_ENV_NAME'),
 });
 
 // --- TEST_MODE umbrella and sub-flags ---
-// Activation: URL param (?testmode=1), sessionStorage, or VITE_TEST_MODE env var.
+// Only a test build has them (MARKETPLACE_BUILD_VARIANT=test, or the dev server: vite.config.js defines
+// __MARKETPLACE_TEST_BUILD__). There, they turn on by URL param (?testmode=1), sessionStorage, or VITE_TEST_MODE. The
+// test sign-in (ii_bypass) uses a key anyone can compute from a fixed seed: no other build can turn it on.
 
-function _readFlag(envKey: string, urlParam: string): boolean {
-  if (_viteEnv[envKey] === 'true') return true;
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get(urlParam) === '1') {
-      sessionStorage.setItem(urlParam, '1');
-      return true;
-    }
-    if (sessionStorage.getItem(urlParam) === '1') return true;
+declare const __MARKETPLACE_TEST_BUILD__: boolean;
+
+/** Whether this bundle is a test build. False when the constant is not defined (a unit test). */
+export const TEST_BUILD: boolean =
+  typeof __MARKETPLACE_TEST_BUILD__ !== 'undefined' && __MARKETPLACE_TEST_BUILD__ === true;
+
+export interface FlagSources {
+  testBuild: boolean;
+  env: Record<string, string | undefined>;
+  search: string;
+  stored: (key: string) => string | null;
+  store: (key: string) => void;
+}
+
+/** A test-mode flag from its sources: never outside a test build. */
+export function readFlag(sources: FlagSources, envKey: string, urlParam: string): boolean {
+  if (!sources.testBuild) return false;
+  if (sources.env[envKey] === 'true') return true;
+  if (new URLSearchParams(sources.search).get(urlParam) === '1') {
+    sources.store(urlParam);
+    return true;
   }
-  return false;
+  return sources.stored(urlParam) === '1';
 }
 
-export const TEST_MODE: boolean = _readFlag('VITE_TEST_MODE', 'testmode');
+const _browser = typeof window !== 'undefined';
+const _sources: FlagSources = {
+  testBuild: TEST_BUILD,
+  env: _viteEnv,
+  search: _browser ? window.location.search : '',
+  stored: (key) => (_browser ? sessionStorage.getItem(key) : null),
+  store: (key) => {
+    if (_browser) sessionStorage.setItem(key, '1');
+  },
+};
 
-function _testFlag(envKey: string, urlParam: string): boolean {
-  if (!TEST_MODE) return false;
-  return _readFlag(envKey, urlParam);
-}
+export const TEST_MODE: boolean = readFlag(_sources, 'VITE_TEST_MODE', 'testmode');
 
-export const TEST_MODE_II_BYPASS: boolean = _testFlag('VITE_TEST_MODE_II_BYPASS', 'ii_bypass');
+export const TEST_MODE_II_BYPASS: boolean =
+  TEST_MODE && readFlag(_sources, 'VITE_TEST_MODE_II_BYPASS', 'ii_bypass');

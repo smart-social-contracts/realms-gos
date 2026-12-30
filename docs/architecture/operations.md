@@ -54,7 +54,7 @@ of running.
 | What went wrong | Reply |
 |---|---|
 | Unknown operation | `{"ok": false, "error": "unknown operation 'x'"}` |
-| Not allowed (Cedar) | `{"ok": false, "error": "<op> needs <permission>"}` and similar |
+| Not allowed (the permission check) | `{"ok": false, "error": "<op> needs <permission>"}` and similar |
 | Invalid input (`Fail`) | `{"ok": false, "error": "<message>"}` |
 | An argument holds a lone surrogate | `{"ok": false, "error": "argument 'title' holds a lone surrogate (U+D800 to U+DFFF), which is not text", "kind": "invalid_argument"}` |
 | A required argument is missing | `{"ok": false, "error": "missing 'proposal'"}` |
@@ -96,7 +96,7 @@ def proposal_vote(c, args):
     return {"vote": v.id}
 ```
 
-What an operation does **not** contain: permission checks (Cedar does them), `try/except`
+What an operation does **not** contain: permission checks (`core/auth.py` does them), `try/except`
 (dispatch turns a refusal into an error reply), JSON handling, response classes, or audit code.
 
 ### Refusals
@@ -108,7 +108,7 @@ the `ggg_` methods turn `kind` into the matching `GggError`.
 |---|---|---|
 | `Fail` | `invalid_argument` | The arguments are wrong, whatever the realm holds |
 | `NotFound` | `not_found` | A record the call needs doesn't exist (`find` raises it) |
-| `Forbidden` | `forbidden` | Not the caller's to do, beyond what Cedar decides: not theirs, not a party |
+| `Forbidden` | `forbidden` | Not the caller's to do, beyond what the permission check decides: not theirs, not a party |
 | `Conflict` | `conflict` | The realm's current state contradicts it: already done, closed, still open, wrong status |
 | `Unavailable` | `unavailable` | Something the realm needs is not set up |
 
@@ -162,6 +162,14 @@ def token_freeze(c, args):
     return {"account": args["account"], "frozen": method == "freeze_account"}
 ```
 
+A call the realm pays for has a limit that the realm's own running sets, whoever may make it: a member's key derivation
+(`crypto_derive_key`, a vetKD derivation of about 26 billion cycles) runs at most 30 times a day for each member and
+1,000 times a day for all of them together (once they had 500, a member who had 3 that day is told to try again
+tomorrow, so the rest stays for those who had fewer), and not at all while the realm holds less than 1 T cycles, and the browser
+derives it once for as long as its tab is signed in as the member; a journal issue is signed once, ever
+(`journal_sign`); the Email senders' keys and mails are counted a day (`api/email.py`); an HTTPS outcall fetches only
+what a vote installs or a sync source names.
+
 ### Pagination
 
 Lists are paged by id range. Pass `from` (default 1) and `count` (default 100, at most 500); the
@@ -200,11 +208,34 @@ with `Event.forget`, about 1.7 M instructions (`Entity.delete` would cost 20 M h
 ## Calling operations from Python
 
 Inside the backend, `core.op.call(name, args, user, origin)` runs an operation through dispatch
-and Cedar and returns its reply as a dict. Sandboxed code uses `rpc(name, **args)` instead; see
+and the permission check and returns its reply as a dict. Sandboxed code uses `rpc(name, **args)` instead; see
 [sandboxing](sandboxing.md).
 
-The admin REPL is the `shell` operation (permission `shell.execute`). It evaluates one expression
-in the sandbox, where `ops.<name>(args)` calls an operation as you:
+## The console
+
+In the alpha release (`ALPHA_RELEASE` in `constants.py`) only a controller of the canister can use the shell. The realm
+refuses everyone else, `shell.execute` or not, and the `shell` operation answers no canister either. In a later release,
+whoever holds `shell.execute` can open a Python console on the realm, as themselves:
+
+```bash
+basilisk-toolkit shell --canister realm_backend --network local --identity ana
+realm_backend# ggg.proposal_create(title="Bike lane")
+realm_backend# for p in ggg.proposal_list()["proposals"]: print(p["id"], p["title"], p["status"])
+```
+
+`ggg.<operation>(name=value)` runs an operation with the caller's own permissions, answers its reply as a dict, and raises
+a `Refused` (`Forbidden: department_create needs org.create`) when the realm refuses it. The code runs in the
+[sandbox](sandboxing.md). What JSON can hold (text, numbers, lists, dicts by text) is kept for the next line; functions and
+imports are not, so send those as one script. Code that waits for another canister, as a payment does, runs again from the top with the replies
+it already had, at most 30 times; each operation runs once. The audit log names every operation that changes something, never the code.
+
+No profile has `shell.execute` but `admin`: a realm's codex or its administrators decide who else does. A controller of
+the canister gets a root shell instead, past every permission; the toolkit's `%` commands that read the canister
+(`%ls`, `%df`, `%db`, `%cat`, `%task`) need it.
+
+Underneath, the canister's `__shell__` passes the code to the `shell` operation, which a program can call through `run`
+too: `code` for lines as above, in a person's own call only, or `expr` for one expression, where `ops.<name>(args)`
+answers the reply unraised:
 
 ```bash
 realms local call shell '{"expr": "ops.proposal_list({\"status\": \"voting\"})"}'

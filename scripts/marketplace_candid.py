@@ -4,7 +4,8 @@
 basilisk 0.15.1 writes its Candid file to $CANISTER_CANDID_PATH on every build, and it declares every
 type it finds anywhere under src/ (700-odd), not only the ones the service uses. Building straight onto
 the committed file therefore bloats it. This builds onto a scratch file instead, keeps the service and
-the types reachable from it, and has `dfx generate` refresh src/declarations/marketplace_backend.
+the types reachable from it, and refreshes src/declarations/marketplace_backend with didc
+(scripts/generate_declarations.py, which needs didc on the PATH or in DIDC).
 
 Run it with the marketplace's own environment, the one release.yml builds in:
 
@@ -13,7 +14,6 @@ Run it with the marketplace's own environment, the one release.yml builds in:
     /tmp/marketplace-venv/bin/python scripts/marketplace_candid.py
 """
 
-import os
 import re
 import subprocess
 import sys
@@ -77,6 +77,8 @@ def prune(did: str) -> str:
 
 
 def build_did() -> str:
+    from basilisk_template import apply_marketplace_template_env  # beside this script, as generate_declarations
+
     with tempfile.TemporaryDirectory() as scratch:
         generated = Path(scratch) / "marketplace_backend.did"
         subprocess.run(
@@ -88,7 +90,8 @@ def build_did() -> str:
                 "src/marketplace_backend/main.py",
             ],
             cwd=ROOT,
-            env={**os.environ, "CANISTER_CANDID_PATH": str(generated)},
+            # The pinned template, checked, not the one basilisk cached for itself
+            env={**apply_marketplace_template_env(), "CANISTER_CANDID_PATH": str(generated)},
             check=True,
         )
         return generated.read_text()
@@ -96,7 +99,9 @@ def build_did() -> str:
 
 def main() -> None:
     DID.write_text(HEADER + prune(build_did()))
-    subprocess.run(["dfx", "generate", "marketplace_backend"], cwd=ROOT, check=True)
+    from generate_declarations import generate
+
+    generate("marketplace_backend")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ def _create_ext(extension_id="voting", **kw):
         icon="",
         categories="other",
         screenshots="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/0.1.0",
     )
     base.update(kw)
@@ -40,7 +40,7 @@ def _create_codex(codex_id="dominion/x", **kw):
         price_e8s=0,
         icon="",
         categories="other",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"codex/{codex_id}/0.1.0",
     )
     base.update(kw)

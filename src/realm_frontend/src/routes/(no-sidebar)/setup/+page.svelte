@@ -8,21 +8,30 @@
 	import { Button, Heading, Input, Label, P, Spinner } from 'flowbite-svelte';
 	import {
 		LAUNCH_STATUS_POLL_MS,
-		applySetupDraftToken,
-		configureSetupToken,
 		fetchSetupDraftAsset,
 		fetchSetupLaunchStatus,
 		fetchSetupState,
+		pollSetupStatus,
 		listAvailableCodices,
+		codexVoting,
 		saveSetupDraft,
+		saveSetupToken,
 		startSetupLaunch
 	} from '$lib/setup/api';
-	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
+	import { defaultCodexBranding, repositoryUrl } from '$lib/setup/codexDocs';
+	import { httpsOnly } from '$lib/outside-links';
 	import type { AvailableCodex, SetupLaunchState, SetupState } from '$lib/setup/types';
 	import {
+		DEFAULT_QUORUM_PERCENT,
 		LAUNCH_PHASES,
 		canAdvanceFromCodexStep,
+		founderLaunchError,
+		founderRules,
+		launchGovernance,
+		type DeclaredVoting,
 		canNavigateToWizardStep,
+		codexDefaultsApply,
+		holdsOwnImages,
 		getCodexStepPrimaryLabel,
 		getPreviousWizardStep,
 		getWelcomeAdvanceStep,
@@ -30,7 +39,6 @@
 		isSetupCatalogCodex,
 		reconcileCodexVersion,
 		resolveInitialWizardStep,
-		applyDraftTokenDidPersist,
 		founderConfigureTokenFromSetupState,
 		resolveReviewTokenSymbol,
 		resolveSelectedCodexVersion,
@@ -45,23 +53,20 @@
 		configureTokenPayload,
 		matchSharedToken,
 		completeCatalogTokenDraft,
+		testToken,
 		tokenDraftFromChoice
 	} from '$lib/setup/sharedTokens';
 	import { lookupLedgerSymbol } from '$lib/setup/ledgerSymbol';
-	import { fileToCompressedDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
+	import { fileToCompressedDataUrl, svgToRasterDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
 	import { setupStateStore } from '$lib/stores/setupState';
 	import {
-		demoNoticeBody,
 		realmManifesto,
 		realmName,
-		realmPrimaryLanguage,
 		realmWelcomeMessage,
-		testModeDemoNotice,
 		testModeDisableMonetaryTokens
 	} from '$lib/stores/realmInfo';
-	import DemoNotice from '$lib/components/DemoNotice.svelte';
 	import TokenChoiceList from '$lib/components/TokenChoiceList.svelte';
-	import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
+	import { isTokenChoiceSelectable, isTokenContinueDisabled } from '$lib/config/hostTestFlags';
 	import PublicDashboardPreview from '$lib/setup/PublicDashboardPreview.svelte';
 	import BrandingDropzone from '$lib/setup/BrandingDropzone.svelte';
 	import { get } from 'svelte/store';
@@ -114,11 +119,19 @@
 	let manifesto = $state('');
 	/** Days new realm-wide proposals stay open (7 unless the founder changes it; 0: open until decided). */
 	let votingWindowDays = $state(7);
+	// The voting rules the chosen codex declares (undefined: not read yet; null: its manifest could not be read). The
+	// founder is asked for a quorum only when the codex declares none, and the window is sent only when the founder
+	// changed it (``windowTouched``, here or in a saved draft) or the codex declares none.
+	let codexRules = $state<DeclaredVoting | null | undefined>(undefined);
+	let codexRulesAttempt = $state(0);
+	let windowTouched = $state(false);
+	// The quorum the founder already set in the realm, in an earlier launch attempt; it stands over the codex's.
+	let founderQuorum = $state<number | null>(null);
+	let quorumPercent = $state<number | null>(DEFAULT_QUORUM_PERCENT);
 	let welcomeMessageTouched = $state(false);
 	let manifestoTouched = $state(false);
 	let leftSetup = $state(false);
 	let urlSynced = $state(false);
-	let codexDescriptions = $state<Record<string, string>>({});
 	let draftAssetsLoading = $state(false);
 	let identityDraftTimer: ReturnType<typeof setTimeout> | null = null;
 	let launchPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -126,14 +139,15 @@
 	let brandingSource = $state<'generate' | 'upload'>('upload');
 	let brandingBoundCodexId = $state('');
 	let brandingCustomized = $state(false);
+	/** The realm holds a logo or background this page did not take from a codex's defaults (the founder chose it,
+	 * maybe in another browser): another codex's defaults never replace it. */
+	let realmHoldsImages = $state(false);
+	/** The codex default images this page applied, which a codex picked later may replace. */
+	const appliedCodexDefaults = new Set<string>();
 	let brandingApplyToken = 0;
 	let brandingApplyInFlight: Promise<void> | null = null;
 	let selectedLanguages = $state<string[]>(['en']);
 	let primaryLanguage = $state('en');
-	let noticeChecked = $state(false);
-	let noticeConfirmed = $state(false);
-
-	const NOTICE_STORAGE_KEY = 'realms.demo-notice.setup-accepted';
 
 	const stepIndex = $derived(steps.findIndex((s) => s.id === currentStep));
 	const isWelcomeStep = $derived(currentStep === 'welcome');
@@ -150,10 +164,11 @@
 	const launchCompleted = $derived(launchState?.status === 'completed');
 	const launchIdle = $derived(!launchState || launchState.status === 'idle');
 	const tokenContinueDisabled = $derived(
-		busy ||
-			!tokenChoice ||
-			(tokenChoice === CUSTOM_TOKEN_ID &&
-				(!tokenSymbol.trim() || !tokenCanisterId.trim() || !tokenIndexerId.trim()))
+		isTokenContinueDisabled(busy, tokenChoice, tokenOptions, $testModeDisableMonetaryTokens, [
+			tokenSymbol,
+			tokenCanisterId,
+			tokenIndexerId
+		])
 	);
 	const summaryCodexPackage = $derived(
 		setupState?.draft?.codex?.package || setupState?.codex?.package || selectedCodexId || ''
@@ -170,18 +185,13 @@
 	);
 	const summaryTokenSymbol = $derived(resolveReviewTokenSymbol(setupState));
 	const selectedCodex = $derived(codices.find((codex) => codex.id === selectedCodexId) ?? null);
-	const selectedCodexDescription = $derived(
-		selectedCodex
-			? (codexDescriptions[selectedCodex.id] ?? selectedCodex.description ?? '')
-			: ''
-	);
+	const selectedCodexDescription = $derived(selectedCodex?.description ?? '');
 	const selectedCodexBranding = $derived(
 		selectedCodexId ? defaultCodexBranding(selectedCodexId) : null
 	);
 	const languagesDraftValid = $derived(
 		!('error' in normalizeLanguages(selectedLanguages, primaryLanguage))
 	);
-	const showNoticeGate = $derived($testModeDemoNotice && !noticeConfirmed);
 	const summaryLanguages = $derived(
 		(setupState?.draft?.languages?.languages as string[] | undefined) ||
 			setupState?.languages ||
@@ -214,6 +224,26 @@
 		if (currentStep === 'branding' || currentStep === 'review') {
 			void ensureDraftAssetsLoaded();
 		}
+	});
+
+	// The review reads the voting rules the chosen codex declares: to show them, or to ask the founder for a quorum.
+	$effect(() => {
+		if (currentStep !== 'review' || !summaryCodexPackage || !summaryCodexVersion) return;
+		void codexRulesAttempt; // "Try again" reads it once more
+		const codex = { package: summaryCodexPackage, version: summaryCodexVersion };
+		let current = true;
+		codexRules = undefined;
+		void codexVoting(codex)
+			.catch(() => null)
+			.then((rules) => {
+				if (!current) return;
+				codexRules = rules;
+				// The window the codex declares (7 days when none), unless the founder changed it.
+				if (rules && !windowTouched) votingWindowDays = rules.windowDays ?? 7;
+			});
+		return () => {
+			current = false;
+		};
 	});
 
 	function syncStepToUrl() {
@@ -250,8 +280,9 @@
 		return codex.versions[codex.versions.length - 1] ?? '';
 	}
 
+	/** The codex's repository, as it names it when that is an https address, else the official one. */
 	function codexRepositoryHref(codex: AvailableCodex): string {
-		return codex.repository?.trim() || repositoryUrl(codex.id);
+		return httpsOnly(codex.repository) || repositoryUrl(codex.id);
 	}
 
 	function resolveWelcomeFromState(state: SetupState): string {
@@ -323,24 +354,32 @@
 				}
 			}
 			syncTokenChoice();
+		} else if (!tokenChoice) {
+			const test = testToken(tokenOptions);
+			if (test) selectTokenChoice(test.id);
 		}
 
 		const branding = state.draft?.branding ?? state.branding;
-		if (branding) {
-			const colors = branding.colors as { primary?: string } | undefined;
-			if (colors?.primary) primaryColor = colors.primary;
-			if (typeof branding.logo_data_url === 'string') {
-				logoPreview = branding.logo_data_url;
-				logoDataUrl = branding.logo_data_url;
-			}
-			if (typeof branding.background_data_url === 'string') {
-				backgroundPreview = branding.background_data_url;
-				backgroundDataUrl = branding.background_data_url;
-			}
-			if (logoDataUrl || backgroundDataUrl) {
-				brandingBoundCodexId = state.draft?.codex?.package || selectedCodexId;
-				brandingCustomized = true;
-			}
+		const colors = branding?.colors as { primary?: string } | undefined;
+		if (colors?.primary) primaryColor = colors.primary;
+		// The realm holds the images from the moment the founder saved them; this browser may have none of them
+		// (another origin, or the portal's frame). An image picked here and not saved yet stays.
+		const realmBranding = state.branding;
+		realmHoldsImages = holdsOwnImages(
+			[realmBranding?.logo_data_url, realmBranding?.background_data_url],
+			appliedCodexDefaults
+		);
+		if (!logoDataUrl && typeof realmBranding?.logo_data_url === 'string') {
+			logoPreview = realmBranding.logo_data_url;
+			logoDataUrl = realmBranding.logo_data_url;
+		}
+		if (!backgroundDataUrl && typeof realmBranding?.background_data_url === 'string') {
+			backgroundPreview = realmBranding.background_data_url;
+			backgroundDataUrl = realmBranding.background_data_url;
+		}
+		if (branding && (logoDataUrl || backgroundDataUrl)) {
+			brandingBoundCodexId = state.draft?.codex?.package || selectedCodexId;
+			brandingCustomized = true;
 		}
 
 		if (!welcomeMessageTouched) {
@@ -349,8 +388,22 @@
 		if (!manifestoTouched) {
 			manifesto = resolveManifestoFromState(state);
 		}
-		const draftWindow = state?.draft?.governance?.voting_window;
-		if (typeof draftWindow === 'number') votingWindowDays = draftWindow / 86400;
+		const draftGovernance = state?.draft?.governance;
+		const draftWindow = draftGovernance?.voting_window;
+		if (typeof draftWindow === 'number') {
+			votingWindowDays = draftWindow / 86400;
+			windowTouched = windowTouched || (draftGovernance?.window_chosen ?? draftWindow !== 7 * 86400);
+		}
+		const draftQuorum = state?.draft?.governance?.voting_quorum;
+		if (typeof draftQuorum === 'number') quorumPercent = draftQuorum / 1_000_000;
+		// What the founder already set in the realm stands over what the codex declares: the review shows it.
+		const founder = founderRules(state?.voting_rules);
+		founderQuorum = founder.quorumPercent;
+		if (founder.quorumPercent !== null) quorumPercent = founder.quorumPercent;
+		if (founder.windowDays !== null) {
+			votingWindowDays = founder.windowDays;
+			windowTouched = true;
+		}
 
 		const draftLanguages = state.draft?.languages;
 		const enabled =
@@ -367,16 +420,6 @@
 			selectedLanguages = [...enabled];
 			primaryLanguage = primary && enabled.includes(primary) ? primary : enabled[0];
 		}
-	}
-
-	async function loadCodexDescriptions(available: AvailableCodex[]) {
-		const entries = await Promise.all(
-			available.map(async (codex) => {
-				const description = await fetchCodexDescription(codex.id, codex.description ?? '');
-				return [codex.id, description] as const;
-			})
-		);
-		codexDescriptions = Object.fromEntries(entries);
 	}
 
 	async function ensureDraftAssetsLoaded() {
@@ -491,7 +534,6 @@
 			}
 			codices = available.filter((codex) => isSetupCatalogCodex(codex.id));
 			applySetupState(state);
-			void loadCodexDescriptions(available);
 			if (!selectedCodexId && codices.length > 0) {
 				selectedCodexId = codices[0].id;
 				selectedVersion = latestVersion(codices[0]);
@@ -551,9 +593,17 @@
 	}
 
 	async function applyCodexDefaultBranding(codexId: string) {
-		if (!codexId) return;
-		if (brandingCustomized && brandingBoundCodexId === codexId) return;
-		if (logoDataUrl && backgroundDataUrl && brandingBoundCodexId === codexId) return;
+		if (
+			!codexDefaultsApply({
+				codexId,
+				boundCodexId: brandingBoundCodexId,
+				customized: brandingCustomized,
+				hasLogo: Boolean(logoDataUrl),
+				hasBackground: Boolean(backgroundDataUrl),
+				realmHoldsImages
+			})
+		)
+			return;
 
 		const urls = defaultCodexBranding(codexId);
 		if (!urls) return;
@@ -569,6 +619,8 @@
 					urlToCompressedDataUrl(urls.background)
 				]);
 				if (token !== brandingApplyToken || selectedCodexId !== codexId) return;
+				appliedCodexDefaults.add(logo);
+				appliedCodexDefaults.add(background);
 				logoDataUrl = logo;
 				logoPreview = logo;
 				backgroundDataUrl = background;
@@ -679,17 +731,12 @@
 		busy = true;
 		error = '';
 		try {
-			// save_draft is the leftover-safe path that already runs on Valencia.
-			// It now writes realm.token_canister_id. Then call the new Candid
-			// setup_apply_draft_token (leftover cannot intercept that name).
-			const ok = await persistDraft({ step: 'branding', token });
-			if (!ok) return;
-			const persisted = await applyAndConfirmDraftToken(String(payload.token_canister_id));
-			if (!persisted) return;
-			const applied = await configureSetupToken(payload);
-			if (!applied.success) {
-				error = applied.error || 'Could not apply treasury ledger';
+			const saved = await saveSetupToken(token, payload);
+			if (!saved.success) {
+				error = saved.error || 'Could not apply treasury ledger';
+				return;
 			}
+			if (setupState) setupState = { ...setupState, ...saved.state };
 			tokenSymbol = String(token?.symbol || payload.symbol || '');
 			tokenCanisterId = String(payload.token_canister_id);
 			navigateToStep('branding');
@@ -701,8 +748,8 @@
 	}
 
 	function selectTokenChoice(id: string) {
-		const monetary = tokenOptions.find((t) => t.id === id)?.monetary ?? false;
-		if (!isTokenChoiceSelectable(monetary, $testModeDisableMonetaryTokens)) return;
+		const option = tokenOptions.find((t) => t.id === id);
+		if (!isTokenChoiceSelectable(option, $testModeDisableMonetaryTokens)) return;
 		tokenChoice = id;
 		if (id === CUSTOM_TOKEN_ID) {
 			tokenSymbol = '';
@@ -805,38 +852,6 @@
 		}
 	}
 
-	async function applyAndConfirmDraftToken(expectedLedger: string): Promise<boolean> {
-		const expected = expectedLedger.trim();
-		if (!expected) {
-			error = 'Could not apply treasury ledger';
-			return false;
-		}
-		let draftApplied;
-		try {
-			draftApplied = await applySetupDraftToken();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Could not apply treasury ledger';
-			return false;
-		}
-		if (!draftApplied.success) {
-			error = draftApplied.error || 'Could not apply treasury ledger';
-			return false;
-		}
-		let refreshed: SetupState;
-		try {
-			refreshed = await fetchSetupState();
-		} catch {
-			error = 'Could not apply treasury ledger';
-			return false;
-		}
-		applySetupState(refreshed);
-		if (!applyDraftTokenDidPersist(expected, draftApplied, refreshed)) {
-			error = 'Could not apply treasury ledger';
-			return false;
-		}
-		return true;
-	}
-
 	async function handleLaunch() {
 		busy = true;
 		error = '';
@@ -872,12 +887,22 @@
 					{ refresh: false }
 				);
 			}
-			const days = Number(votingWindowDays);
-			if (!Number.isFinite(days) || days < 0) {
-				error = 'The voting window is a number of days, 0 or more';
+			const rules =
+				codexRules !== undefined
+					? codexRules
+					: await codexVoting({ package: summaryCodexPackage, version: summaryCodexVersion }).catch(() => null);
+			const launch = launchGovernance({
+				days: votingWindowDays,
+				quorumPercent,
+				declared: rules,
+				windowTouched,
+				quorumChosen: founderQuorum !== null
+			});
+			if ('error' in launch) {
+				error = launch.error;
 				return;
 			}
-			await persistDraft({ governance: { voting_window: Math.round(days * 86400) } }, { refresh: false });
+			await persistDraft({ governance: launch.governance }, { refresh: false });
 			const result = await startSetupLaunch();
 			if (!result.success) {
 				error = result.error || 'Could not start launch';
@@ -896,14 +921,16 @@
 	}
 
 	// Not '/': it sends a member (the founder, once launched) to their own dashboard.
-	function goToPublicDashboard() {
+	// The gate brings a realm it still knows as in setup back here, so it reads the realm again first.
+	async function goToPublicDashboard() {
 		leftSetup = true;
+		await setupStateStore.refresh().catch(() => {});
 		void goto(hrefWithPreservedTestIdentityParams(window.location.search, '/extensions/public_dashboard'), {
 			replaceState: true
 		});
 	}
 
-	function generateBrandingFromIdentity() {
+	async function generateBrandingFromIdentity() {
 		generatingBranding = true;
 		error = '';
 		try {
@@ -911,10 +938,15 @@
 				realmName: $realmName || 'Realm',
 				manifesto
 			});
-			logoDataUrl = assets.logoDataUrl;
-			logoPreview = assets.logoDataUrl;
-			backgroundDataUrl = assets.backgroundDataUrl;
-			backgroundPreview = assets.backgroundDataUrl;
+			// The realm's website takes raster images only (its tab icon and the portal's realm card read them there).
+			const [logo, background] = await Promise.all([
+				svgToRasterDataUrl(assets.logoDataUrl, { width: 512, height: 512 }),
+				svgToRasterDataUrl(assets.backgroundDataUrl, { width: 1600, height: 900 })
+			]);
+			logoDataUrl = logo;
+			logoPreview = logo;
+			backgroundDataUrl = background;
+			backgroundPreview = background;
 			primaryColor = assets.primaryColor;
 			brandingCustomized = true;
 			brandingBoundCodexId = selectedCodexId;
@@ -974,10 +1006,6 @@
 		}
 	}
 
-	function launchStepLabel(name: string): string {
-		return LAUNCH_PHASES.find((phase) => phase.name === name)?.label ?? name;
-	}
-
 	function launchStepStatus(name: string): string {
 		return launchState?.steps.find((step) => step.name === name)?.status ?? 'pending';
 	}
@@ -986,34 +1014,15 @@
 		return launchState?.steps.find((step) => step.name === name)?.error ?? null;
 	}
 
-	function confirmNotice() {
-		if (!noticeChecked) return;
-		noticeConfirmed = true;
-		if (browser) {
-			try {
-				sessionStorage.setItem(NOTICE_STORAGE_KEY, '1');
-			} catch {
-				// ignore quota / private mode
-			}
-		}
-	}
-
 	onMount(() => {
 		if (!browser) return;
-		try {
-			noticeConfirmed = sessionStorage.getItem(NOTICE_STORAGE_KEY) === '1';
-		} catch {
-			noticeConfirmed = false;
-		}
 		void loadWizard();
 		const timer = setInterval(async () => {
 			if (leftSetup) return;
 			try {
-				const state = await fetchSetupState();
+				const state = await pollSetupStatus();
 				if (state.status !== 'setup') {
-					leftSetup = true;
-					await setupStateStore.refresh();
-					goToPublicDashboard();
+					void goToPublicDashboard();
 					return;
 				}
 				if (state.launch) {
@@ -1038,26 +1047,7 @@
 	<title>{$_('setup.wizard.document_title', { values: { name: $realmName || $_('setup.wizard.unnamed_realm') } })}</title>
 </svelte:head>
 
-<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep && !showNoticeGate}>
-	{#if showNoticeGate}
-		<div class="setup-wizard__shell">
-			<DemoNotice
-				bodies={$demoNoticeBody}
-				primaryLanguage={$realmPrimaryLanguage || primaryLanguage}
-				bind:accepted={noticeChecked}
-			/>
-			<div class="mt-4">
-				<Button
-					color="none"
-					class={primaryButtonClass}
-					disabled={!noticeChecked}
-					onclick={confirmNotice}
-				>
-					{$_('setup.wizard.continue')}
-				</Button>
-			</div>
-		</div>
-	{:else}
+<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep}>
 	{#if isWelcomeStep}
 		<div class="setup-wizard__ambient" aria-hidden="true">
 			<span class="setup-wizard__ambient-glow"></span>
@@ -1350,7 +1340,6 @@
 						options={tokenOptions}
 						selectedId={tokenChoice}
 						monetaryDisabled={$testModeDisableMonetaryTokens}
-						locale={primaryLanguage}
 						onSelect={selectTokenChoice}
 					/>
 					{#if tokenChoice === CUSTOM_TOKEN_ID}
@@ -1597,14 +1586,107 @@
 										min="0"
 										step="any"
 										bind:value={votingWindowDays}
+										oninput={() => (windowTouched = true)}
 										disabled={!!launchState && !launchIdle}
 									/>
 								</strong>
 								<em>
+									{#if codexRules?.windowDays != null && !windowTouched}
+										{$_('setup.wizard.review_voting_window_from_codex', {
+											default: 'Set by the codex.'
+										})}
+									{:else if codexRules === null && !windowTouched}
+										{$_('setup.wizard.review_voting_window_unread', {
+											default: "The codex's window applies unless you change this."
+										})}
+									{/if}
 									{$_('setup.wizard.review_voting_window_help', {
 										default: '0: a vote stays open until its outcome is certain'
 									})}
 								</em>
+							</li>
+							<li>
+								{#if founderQuorum !== null}
+									<label for="quorum-percent">
+										{$_('setup.wizard.review_quorum', { default: 'Quorum (%)' })}
+									</label>
+									<strong>
+										<input
+											id="quorum-percent"
+											class="setup-wizard__review-input"
+											type="number"
+											min="0"
+											max="100"
+											step="any"
+											bind:value={quorumPercent}
+											disabled={!!launchState && !launchIdle}
+										/>
+									</strong>
+									<em data-testid="review-quorum-founder">
+										{#if codexRules?.quorumPercent != null}
+											{$_('setup.wizard.review_quorum_founder_over_codex', {
+												default: 'You set {founder} % earlier. It stands over the {codex} % the codex declares.',
+												values: { founder: founderQuorum, codex: codexRules.quorumPercent }
+											})}
+										{:else}
+											{$_('setup.wizard.review_quorum_founder', { default: 'You set this earlier.' })}
+										{/if}
+									</em>
+								{:else if codexRules === undefined}
+									<span>{$_('setup.wizard.review_quorum', { default: 'Quorum (%)' })}</span>
+									<strong><Spinner size="4" /></strong>
+								{:else if codexRules === null}
+									<span>{$_('setup.wizard.review_quorum', { default: 'Quorum (%)' })}</span>
+									<strong data-testid="review-quorum-unread">
+										{$_('setup.wizard.review_quorum_unread', {
+											default: "The codex's voting rules could not be read"
+										})}
+									</strong>
+									<em>
+										{$_('setup.wizard.review_quorum_unread_help', {
+											default:
+												'Nothing is asked here: the realm applies the rules the codex declares, and does not launch until its quorum is decided.'
+										})}
+										<button
+											type="button"
+											class="setup-wizard__inline-link"
+											onclick={() => (codexRulesAttempt += 1)}
+										>
+											{$_('setup.wizard.try_again', { default: 'Try again' })}
+										</button>
+									</em>
+								{:else if codexRules.quorumPercent !== null}
+									<span>{$_('setup.wizard.review_quorum', { default: 'Quorum (%)' })}</span>
+									<strong data-testid="review-quorum">{codexRules.quorumPercent}</strong>
+									<em>
+										{$_('setup.wizard.review_quorum_from_codex', {
+											default:
+												'Set by the codex: the share of all members who must vote for a realm-wide proposal to count'
+										})}
+									</em>
+								{:else}
+									<label for="quorum-percent">
+										{$_('setup.wizard.review_quorum', { default: 'Quorum (%)' })}
+									</label>
+									<strong>
+										<input
+											id="quorum-percent"
+											class="setup-wizard__review-input"
+											type="number"
+											min="0"
+											max="100"
+											step="any"
+											bind:value={quorumPercent}
+											disabled={!!launchState && !launchIdle}
+										/>
+									</strong>
+									<em>
+										{$_('setup.wizard.review_quorum_help', {
+											default:
+												'The share of all members who must vote for a realm-wide proposal to count; with fewer votes it is rejected. 0 means a proposal passes on any number of votes.'
+										})}
+									</em>
+								{/if}
 							</li>
 							<li>
 								<span>{$_('setup.wizard.review_color')}</span>
@@ -1640,7 +1722,7 @@
 										{/if}
 									</span>
 									{#if status === 'failed' && stepError}
-										<p class="setup-wizard__launch-step-error" role="alert">{stepError}</p>
+										<p class="setup-wizard__launch-step-error" role="alert">{founderLaunchError(stepError)}</p>
 									{/if}
 								</li>
 							{/each}
@@ -1664,7 +1746,6 @@
 			{/key}
 		{/if}
 	</div>
-	{/if}
 </div>
 
 <style>
@@ -2140,6 +2221,22 @@
 		color: #64748b;
 	}
 
+	.setup-wizard__error,
+	.setup-wizard__launch-step {
+		overflow-wrap: anywhere;
+	}
+
+	.setup-wizard__inline-link {
+		padding: 0;
+		margin-left: 0.25rem;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
 	.setup-wizard__review-color {
 		display: inline-flex;
 		align-items: center;
@@ -2268,11 +2365,6 @@
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: 0.75rem;
-	}
-
-	.setup-wizard__codex-card-head strong {
-		font-size: 1.15rem;
-		letter-spacing: -0.02em;
 	}
 
 	.setup-wizard__codex-foot {
@@ -2568,22 +2660,6 @@
 	.setup-wizard__summary {
 		display: grid;
 		gap: 0.75rem;
-	}
-
-	.setup-wizard__summary dt {
-		font-size: 0.75rem;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: #64748b;
-	}
-
-	.setup-wizard__summary dd {
-		font-size: 1rem;
-		color: #0f172a;
-	}
-
-	:global(.dark) .setup-wizard__summary dd {
-		color: #f1f5f9;
 	}
 
 	.setup-wizard__launch-steps {

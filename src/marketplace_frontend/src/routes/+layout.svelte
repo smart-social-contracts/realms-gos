@@ -8,22 +8,26 @@ import "../index.scss";
 import { bootstrapAuth, isAuthenticated, login, logout, principalStore } from "$lib/auth";
 import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
-import { CONFIG, resolveCasalsUrlLive } from "$lib/config";
+import { ALPHA_RELEASE, CONFIG, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
-import { legalLinks, showsDemoNotice } from "$lib/demo-notice";
-import DemoNotice from "$lib/components/DemoNotice.svelte";
+import { environmentBar, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
+import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
+import Spinner from "$lib/components/Spinner.svelte";
 
+const accountHref = ALPHA_RELEASE ? "/developer" : "/my-purchases";
+const accountLabel = ALPHA_RELEASE ? "nav.developer" : "nav.my_purchases";
 let casalsUrl = "";
 $: isHome = $page.url.pathname === "/";
 $: isFlush = isHome || $page.url.pathname === "/about";
 let booted = false;
+let signingIn = false;
+$: signInLabel = signingIn ? "nav.signing_in" : "nav.sign_in";
 let isController = false;
 let searchTerm = "";
 let i18nReady = false;
 let showLanguageMenu = false;
 let heroScrolled = false;
-let demoNotice = false;
-let legal: { privacy: string; terms: string } | null = null;
+let bar: Bar | null = null;
 function submitSearch() {
   const q = searchTerm.trim();
   if (!q) return;
@@ -34,8 +38,7 @@ function onWindowScroll() {
 }
 onMount(async () => {
   if (!browser) return;
-  demoNotice = showsDemoNotice(window.location.hostname);
-  legal = legalLinks(window.location.hostname);
+  bar = environmentBar(marketplaceEnvironment(window.location.hostname));
   await initI18n();
   i18nReady = true;
   await bootstrapAuth();
@@ -59,9 +62,20 @@ async function refreshController() {
   }
 }
 async function handleLogin() {
-  await login();
-  invalidateActor();
-  refreshController();
+  // A second sign-in cancels the first, which still takes seconds once the Internet Identity window has closed.
+  if (signingIn) return null;
+  signingIn = true;
+  try {
+    const { principal } = await login();
+    invalidateActor();
+    refreshController();
+    return principal;
+  } finally {
+    signingIn = false;
+  }
+}
+async function handleLandingLogin() {
+  if ((await handleLogin()) && isHome) await goto("/developer");
 }
 async function handleLogout() {
   await logout();
@@ -80,6 +94,9 @@ $: routeIsActive = (path) => {
 </svelte:head>
 
 {#if browser && i18nReady}
+{#if bar}
+  <EnvironmentBar {bar} />
+{/if}
 {#if isHome}
   <div class="hero-chrome" class:hidden={heroScrolled}>
     <a class="hero-chrome-btn hero-chrome-about" href="/about">
@@ -87,20 +104,27 @@ $: routeIsActive = (path) => {
     </a>
     {#if CONFIG.forum_url}
       <a class="hero-chrome-btn" href={CONFIG.forum_url} title={$_('nav.forum')}>
-        <i class="ti ti-messages" aria-hidden="true"></i>
+        <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5h11v8H8l-4 3z" />
+          <path d="M18 9h2v11l-4-3H9v-1" />
+        </svg>
         <span class="hero-chrome-label">{$_('nav.forum')}</span>
       </a>
     {/if}
     {#if $isAuthenticated && $principalStore}
-      <a class="hero-chrome-btn" href="/my-purchases" aria-label={$_('nav.my_purchases')} title={$principalStore.toText()}>
+      <a class="hero-chrome-btn" href={accountHref} aria-label={$_(accountLabel)} title={$principalStore.toText()}>
         <span class="hero-chrome-label">{shortPrincipal($principalStore.toText())}</span>
       </a>
     {:else}
-      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
-        <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="8" r="4" />
-          <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-        </svg>
+      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLandingLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
+        {#if signingIn}
+          <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
+        {:else}
+          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+          </svg>
+        {/if}
       </button>
     {/if}
     <div class="lang" on:click|stopPropagation>
@@ -134,6 +158,11 @@ $: routeIsActive = (path) => {
     </div>
   </div>
 {/if}
+{#if TEST_MODE}
+  <div class="test-mode-banner" role="alert">
+    {TEST_MODE_II_BYPASS ? $_('test_mode.banner_signed_in') : $_('test_mode.banner')}
+  </div>
+{/if}
 <header class="topbar" class:overlay={isHome} class:revealed={!isHome || heroScrolled}>
   <div class="bar">
     <div class="brand-group">
@@ -160,7 +189,10 @@ $: routeIsActive = (path) => {
     <nav class="actions" aria-label="Account and tools">
       {#if CONFIG.forum_url}
         <a class="icon-btn labelled" href={CONFIG.forum_url} title={$_('nav.forum')}>
-          <i class="ti ti-messages" aria-hidden="true"></i>
+          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h11v8H8l-4 3z" />
+            <path d="M18 9h2v11l-4-3H9v-1" />
+          </svg>
           <span>{$_('nav.forum')}</span>
         </a>
       {/if}
@@ -206,7 +238,7 @@ $: routeIsActive = (path) => {
       {#if !booted}
         <span class="muted">…</span>
       {:else if $isAuthenticated && $principalStore}
-        <a class="who" href="/my-purchases" title={$principalStore.toText()}>
+        <a class="who" href={accountHref} title={$principalStore.toText()}>
           <i class="ti ti-user" aria-hidden="true"></i>
           <span class="who-id">{shortPrincipal($principalStore.toText())}</span>
         </a>
@@ -214,11 +246,15 @@ $: routeIsActive = (path) => {
           <i class="ti ti-logout" aria-hidden="true"></i>
         </button>
       {:else}
-        <button class="icon-btn" on:click={handleLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
-          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-          </svg>
+        <button class="icon-btn" on:click={handleLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
+          {#if signingIn}
+            <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
+          {:else}
+            <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+            </svg>
+          {/if}
         </button>
       {/if}
     </nav>
@@ -264,13 +300,11 @@ $: routeIsActive = (path) => {
         <i class="ti ti-mail" aria-hidden="true"></i>
       </a>
     </div>
-    {#if legal}
-      <div class="legal">
-        <a href={legal.privacy} target="_blank" rel="noreferrer">{$_('demo_notice.privacy')}</a>
-        <span aria-hidden="true">·</span>
-        <a href={legal.terms} target="_blank" rel="noreferrer">{$_('demo_notice.terms')}</a>
-      </div>
-    {/if}
+    <div class="legal">
+      <a href="/privacy">{$_('environment_bar.privacy')}</a>
+      <span aria-hidden="true">·</span>
+      <a href="/terms">{$_('environment_bar.terms')}</a>
+    </div>
     <div class="build-line">{$_('footer.open_source')}</div>
     <div class="build-meta">{$_('footer.build', { values: { version: __BUILD_VERSION__, commit: __BUILD_COMMIT__ } })}</div>
     <a class="icp" href="https://internetcomputer.org" target="_blank" rel="noreferrer">
@@ -279,17 +313,24 @@ $: routeIsActive = (path) => {
     </a>
   </div>
 </footer>
-{#if demoNotice}
-  <DemoNotice />
-{/if}
 {:else}
 <div class="loading-screen"><div class="spinner"></div></div>
 {/if}
 
 <style>
-  .topbar {
+  .test-mode-banner {
     position: sticky;
     top: 0;
+    z-index: 1000;
+    padding: 0.45rem 1rem;
+    background: #b00020;
+    color: #fff;
+    font-weight: 600;
+    text-align: center;
+  }
+  .topbar {
+    position: sticky;
+    top: var(--environment-bar-height, 0px);
     z-index: 30;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
@@ -298,7 +339,7 @@ $: routeIsActive = (path) => {
     position: fixed;
     left: 0;
     right: 0;
-    top: 0;
+    top: var(--environment-bar-height, 0px);
     overflow: hidden;
     transition: transform 0.25s ease, opacity 0.2s ease, visibility 0.2s;
   }
@@ -318,15 +359,13 @@ $: routeIsActive = (path) => {
     position: fixed;
     z-index: 40;
     box-sizing: border-box;
-    top: max(0.5rem, env(safe-area-inset-top, 0px));
+    top: calc(var(--environment-bar-height, 0px) + max(0.5rem, env(safe-area-inset-top, 0px)));
     left: 0;
     width: 100%;
     max-width: 100vw;
     max-width: 100svw;
     padding: 0 0.65rem;
     display: grid;
-    /* "What is this?" takes the free space; the buttons after it (the forum's only when
-       there is one) each get a column of their own width. */
     grid-template-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     grid-auto-columns: auto;
@@ -379,7 +418,6 @@ $: routeIsActive = (path) => {
     box-shadow: 0 1px 2px #0000000a;
     transition: background 0.15s ease, border-color 0.15s ease;
   }
-  .hero-chrome-btn .ti { font-size: 1.15rem; line-height: 1; }
   .hero-chrome-btn:hover { background: var(--surface); border-color: var(--border-strong); }
   .bar {
     display: flex;
@@ -450,38 +488,21 @@ $: routeIsActive = (path) => {
     transition: all 0.15s ease;
   }
   .icon-btn .ti { font-size: 1.25rem; line-height: 1; }
-  /* A labelled icon button: the word beside the glyph, so the forum is findable
-     rather than guessable. Collapses to the icon alone on narrow screens. */
-  .icon-btn.labelled {
-    width: auto;
-    gap: 0.4rem;
-    padding: 0 0.7rem;
-    color: var(--text);
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-  @media (max-width: 640px) {
-    .icon-btn.labelled { width: 38px; padding: 0; }
-    .icon-btn.labelled span { display: none; }
+  .icon-btn.labelled span { display: none; }
+  @media (min-width: 641px) {
+    .icon-btn.labelled {
+      width: auto;
+      gap: 0.4rem;
+      padding: 0 0.7rem;
+      color: var(--text);
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .icon-btn.labelled span { display: inline; }
   }
   .icon-btn:hover { background: var(--surface-2); color: var(--text); }
   .icon-btn.active { background: var(--surface-3); color: var(--text); }
   .search .icon-btn { border-color: var(--border); }
-  .text-btn {
-    display: inline-flex;
-    align-items: center;
-    height: 38px;
-    padding: 0 0.75rem;
-    border: none;
-    background: none;
-    color: var(--text);
-    font-size: 0.875rem;
-    font-weight: 600;
-    border-radius: 0.5rem;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .text-btn:hover { background: var(--surface-2); }
   .divider {
     width: 1px;
     height: 24px;
@@ -632,7 +653,7 @@ $: routeIsActive = (path) => {
 
   @media (max-width: 760px) {
     .hero-chrome {
-      top: max(0.45rem, env(safe-area-inset-top, 0px));
+      top: calc(var(--environment-bar-height, 0px) + max(0.45rem, env(safe-area-inset-top, 0px)));
       padding: 0 0.55rem;
       column-gap: 0.3rem;
     }

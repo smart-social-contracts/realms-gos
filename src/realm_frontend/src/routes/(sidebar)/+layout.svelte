@@ -4,8 +4,7 @@
 	import Sidebar from './Sidebar.svelte';
 	import Footer from './Footer.svelte';
 	import DemoBanner from '$lib/components/DemoBanner.svelte';
-	import DemoDataBanner from '$lib/components/DemoDataBanner.svelte';
-	import DelegationBanner from '$lib/components/DelegationBanner.svelte';
+	import EnvironmentBar from '$lib/components/EnvironmentBar.svelte';
 	import ApprovalSentNotice from '$lib/components/ApprovalSentNotice.svelte';
 	import PageBreadcrumb from '$lib/components/PageBreadcrumb.svelte';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -19,6 +18,8 @@
 	import { hostActionEvents, documentFocus } from '$lib/host-bridge';
 	import { sidebarConfig } from '$lib/stores/sidebar';
 	import { resolveHomePath } from '$lib/utils/home-path';
+	import { homeQuarter, isPublicPage, signInStepHref } from '$lib/homeQuarter';
+	import { portalSharePathFromUrl } from '$lib/portal-redirect-path.ts';
 	import {
 		portalFocusPush,
 		portalAssistantOpen,
@@ -99,6 +100,14 @@
 		!$isAuthenticated && $page.url.pathname.includes('/extensions/public_dashboard');
 
 	$: hideDesktopSidebar = initialized ? drawerHidden : isAnonymousLanding;
+
+	// A member page is about the visitor's quarter. When this browser does not know which one that is, the sign-in step
+	// asks, and then comes back here.
+	$: askWhichQuarter =
+		$isAuthenticated && $homeQuarter.status === 'needed' && !isPublicPage($page.url.pathname);
+	$: if (browser && askWhichQuarter) {
+		void goto(signInStepHref(portalSharePathFromUrl($page.url)), { replaceState: true });
+	}
 
 	onMount(() => {
 		if (browser) {
@@ -258,7 +267,7 @@
 		{$_('chrome.skip_to_content')}
 	</a>
 	<div bind:this={bannerEl} class="shrink-0">
-		<DemoDataBanner />
+		<EnvironmentBar />
 		<DemoBanner />
 	</div>
 	<header
@@ -295,7 +304,6 @@
 					aria-hidden="true"
 				></div>
 			{/if}
-			<DelegationBanner />
 			<ApprovalSentNotice />
 
 			<div
@@ -311,7 +319,9 @@
 							? ''
 							: 'px-4 lg:px-6'}"
 				>
-					<slot />
+					{#if !askWhichQuarter}
+						<slot />
+					{/if}
 					{#if !isFullBleedExtension}
 						<Footer />
 					{/if}

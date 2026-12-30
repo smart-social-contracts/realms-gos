@@ -7,7 +7,7 @@ from marketplace_backend.api import extensions as ext_api
 from marketplace_backend.api import rankings as rank_api
 from marketplace_backend.core import models
 
-from .conftest import grant_license
+from .conftest import grant_license, run_upgrade
 
 
 def _publish(extension_id, installs=0, likes=0, verified=False, active=True):
@@ -22,7 +22,7 @@ def _publish(extension_id, installs=0, likes=0, verified=False, active=True):
         icon="x",
         categories="tools",
         screenshots="",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/1.0.0",
         download_url="",
     )["success"]
@@ -99,10 +99,34 @@ def test_backfill_indexes_listings_written_before_the_sorted_indexes(as_caller):
     legacy._save()
     assert rank_api.top_extensions_by_downloads(10) == []
 
-    models.backfill_ranking_indexes()
+    run_upgrade()
 
     assert _ids(rank_api.top_extensions_by_downloads(10)) == ["old-b", "old-a"]
     assert models.ExtensionListingEntity["old-a"].likes == 0
-    # Runs once: a second call finds the marker and changes nothing
-    models.backfill_ranking_indexes()
+    # A second call changes nothing
+    run_upgrade()
     assert len([k for k in storage.keys() if k.startswith("_si:ExtensionListingEntity:installs,likes:d|")]) == 2
+
+
+def test_listings_an_older_release_changed_after_a_downgrade_are_ranked(as_caller):
+    """v0.7.0 keeps no sorted index. Run again after a release that built them
+    (staging, 11 Dec 2026), it adds listings and changes installs and likes
+    without them; the next upgrade must rank them as they are."""
+    _publish("steady", installs=5)
+    _publish("climber", installs=1)
+    run_upgrade()  # the release that built them
+    assert _ids(rank_api.top_extensions_by_downloads(10)) == ["steady", "climber"]
+
+    # Downgraded: counters and listings change, the sorted indexes do not
+    climber = models.ExtensionListingEntity["climber"]
+    climber.__dict__["_prop_installs"] = 9
+    climber._save()
+    newcomer = _publish("newcomer", installs=7)
+    db = Database.get_instance()
+    for index in ("installs,likes", "likes,installs"):
+        db.sorted_index_set("ExtensionListingEntity", index, newcomer._id, None)
+    assert _ids(rank_api.top_extensions_by_downloads(10)) == ["steady", "climber"]
+
+    run_upgrade()  # the upgrade
+
+    assert _ids(rank_api.top_extensions_by_downloads(10)) == ["climber", "newcomer", "steady"]

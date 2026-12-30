@@ -9,7 +9,7 @@ governance rules apply to all of them.
 
 ```mermaid
 flowchart LR
-    UI[realm_frontend<br/>SvelteKit UI + extension iframes] -->|read / run| B[realm_backend<br/>operations, data, Cedar, sandbox]
+    UI[realm_frontend<br/>SvelteKit UI + extension iframes] -->|read / run| B[realm_backend<br/>operations, data, permissions, sandbox]
     CLI[realms CLI / agents] -->|read / run| B
     B -->|fetch manifest + code| FR[file_registry<br/>ext/&lt;id&gt;/&lt;version&gt;]
     MP[marketplace] -->|approval stamps| FR
@@ -28,15 +28,12 @@ flowchart LR
 
 ## The backend in layers
 
-The backend is about 6,600 lines, with a hard budget of 10,000
-([`scripts/loc_budget.py`](../../scripts/loc_budget.py)).
-
 ```text
 src/realm_backend/
 ├── main.py         two endpoints: read (query) and run (update); init and post_upgrade
 ├── core/           the kernel, with no domain logic
 │   ├── op.py       @op registry and dispatch: the single entry point
-│   ├── auth.py     Cedar schema, policies, guardrails; permission resolution
+│   ├── auth.py     permits, guardrails, the forbids in force; permission resolution
 │   ├── sandbox.py  subinterpreters for codex hooks and extension backends
 │   ├── sdk.py      ggg_sdk, the module codex hooks import
 │   ├── db.py       Row, Fail, Json, find, pagination helpers
@@ -62,7 +59,7 @@ Data is stored with [ic-python-db](https://github.com/smart-social-contracts/ic-
 sequenceDiagram
     participant C as Caller
     participant D as dispatch (core/op.py)
-    participant A as Cedar (core/auth.py)
+    participant A as auth (core/auth.py)
     participant P as proposals
     participant F as operation
     C->>D: run("invoice_create", '{"payer": "User:bob", ...}')
@@ -93,7 +90,7 @@ back every change of the call. Details: [operations](operations.md).
 | Extension UI | bridge → `read` / `run` | `user` | The declared ops (in the bridge) and the user's permissions |
 | Codex hook | effects returned by the hook | `codex` | The codex's declared capabilities |
 | Passed proposal | replay of its action, as the proposer (the grantor, under power of attorney) | `replay` | Nothing more: the vote was the authorization, within the proposal's department. A proposal from a delegate's governed call also needs its grant not to have been revoked or replaced, and to still cover the call |
-| REPL | `shell` op → sandbox → `ops.<name>()` | `shell` | The caller's permissions |
+| Console | `__shell__` → `shell` op → sandbox → `ggg.<name>()` | `shell` | The canister's controllers only, in the alpha release. Then the caller's permissions, `shell.execute` among them |
 | Another quarter | `run` from a registered quarter | `user` | `quarter.sync` |
 | The capital of a linked realm | `run` from the capital at the other side of a link | `user` | `link.sync` |
 

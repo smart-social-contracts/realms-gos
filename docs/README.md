@@ -20,7 +20,7 @@ right and the page is a bug.
 | Write an extension | [Extensions](extensions/README.md) |
 | Write a codex (laws as code) | [Codices](codices/README.md) |
 | Deploy or operate the product canisters | [Deployment](deployment/README.md) |
-| Change this repository | [Contributing](development/contributing.md) and [Testing](development/testing.md) |
+| Change this repository | [Contributing](development/contributing.md), [Testing](development/testing.md) and [the GitHub workflows](development/ci.md) |
 | Decode a term | [Glossary](glossary.md) |
 
 ## Map
@@ -33,7 +33,7 @@ docs/
 │   ├── README.md                 canisters, layers, the life of a call
 │   ├── design-choices.md         the criteria behind the design
 │   ├── operations.md             @op, read/run, flags, errors, pagination, audit
-│   ├── authorization.md          Cedar: schema, policies, guardrails, permissions
+│   ├── authorization.md          permits, guardrails, forbids, permissions
 │   ├── sandboxing.md             how codices and extensions are contained
 │   ├── governance-and-delegation.md
 │   ├── quarters-and-federation.md
@@ -58,6 +58,7 @@ docs/
 ├── development/
 │   ├── contributing.md           style rules and conventions
 │   ├── testing.md
+│   ├── ci.md                     the GitHub workflows: what each one does, when, and what red means
 │   └── mundus.md                 realms mundus up: a whole mundus on your machine
 └── project/
     ├── roadmap.md
@@ -74,6 +75,6 @@ docs/
 | [realms-codices](https://github.com/smart-social-contracts/realms-codices) | First-party codices (the `codices/` submodule) |
 | [Casals](https://github.com/smart-social-contracts/Casals) | Declarative deployment of canister fleets |
 | [basilisk](https://github.com/smart-social-contracts/basilisk) | The Python CDK the backend runs on (`ic-basilisk` on PyPI) |
-| [ic-basilisk-toolkit](https://github.com/smart-social-contracts/ic-basilisk-toolkit) | Cedar engine, tasks and other canister helpers |
+| [ic-basilisk-toolkit](https://github.com/smart-social-contracts/ic-basilisk-toolkit) | Tasks and other canister helpers |
 | [file-registry](https://github.com/smart-social-contracts/file-registry) | The canister that stores published extension and codex files |
 | [ic-python-db](https://github.com/smart-social-contracts/ic-python-db) | The entity database over stable memory |

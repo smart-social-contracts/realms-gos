@@ -8,9 +8,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from .commands.create import create_command
 from .commands.db import db_command, db_find_command, db_get_command, db_schema_command
-from .commands.deploy import deploy_command
 from .commands.domains import domains_app
 from .commands.import_data import import_data_command
 from .commands.export_data import export_data_command
@@ -18,12 +16,9 @@ from .commands.extension import extension_command, codex_command
 from .commands.wasm_registry import wasm_command
 from .commands.installer import installer_health_command
 from .commands.legislation import legislation_app
-from .commands.marketplace import (
-    marketplace_call_command,
-    marketplace_deploy_command,
-    marketplace_status_command,
-)
+from .commands.marketplace import marketplace_call_command
 from .commands.mundus import mundus_deploy_descriptor_command
+from .commands.prodcopy import prodcopy_app
 from .commands.files import (
     files_build_command,
     files_publish_assistant_command,
@@ -33,7 +28,6 @@ from .commands.files import (
     files_reset_command,
 )
 from .commands.quarter import (
-    quarter_create_command,
     quarter_list_command,
     quarter_register_command,
     quarter_remove_command,
@@ -48,8 +42,6 @@ from .commands.registry import (
     realm_deploy_realm_command,
     realm_deploy_status_command,
     registry_count_command,
-    registry_create_command,
-    registry_deploy_command,
     registry_get_command,
     registry_list_command,
     registry_remove_command,
@@ -58,7 +50,7 @@ from .commands.registry import (
 )
 from .commands.test import test_command
 from .commands.new import new_command
-from .constants import MAX_BATCH_SIZE, REALM_FOLDER
+from .constants import MAX_BATCH_SIZE
 from .runlog import print_log_path, start_run_log, stop_run_log
 from .utils import (
     IC_CANDID_UI,
@@ -67,18 +59,13 @@ from .utils import (
     get_current_network,
     get_current_realm,
     get_current_realm_folder,
-    get_effective_cwd,
     get_effective_network_and_canister,
-    get_project_root,
     get_registry_canister_id,
     is_canister_id,
     list_realm_folders,
-    resolve_realm_by_id,
     resolve_realm_details,
     resolve_realm_ref_to_canister_id,
     set_current_network,
-    set_current_realm,
-    set_current_realm_folder,
     unset_current_network,
     unset_current_realm,
     unset_current_realm_folder,
@@ -87,6 +74,7 @@ from .utils import (
 console = Console()
 
 app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="realms",
     help="CLI tool for deploying and managing Realms GOS",
     add_completion=False,
@@ -95,15 +83,13 @@ app = typer.Typer(
 )
 
 
-
-
 @app.command("extension", hidden=True)
 def extension(
     action: str = typer.Argument(
         ...,
         help="Action to perform (list, install-from-source, package, install, uninstall, "
         "generate-manifests, runtime-install, runtime-uninstall, runtime-list, "
-        "registry-install, publish)",
+        "registry-install, reinstall-by-list, publish, package-files)",
     ),
     extension_id: Optional[str] = typer.Option(None, "--extension-id", help="Extension ID"),
     package_path: Optional[str] = typer.Option(None, "--package-path", help="Package path"),
@@ -111,7 +97,7 @@ def extension(
     all_extensions: bool = typer.Option(False, "--all", help="All extensions"),
     canister: Optional[str] = typer.Option(None, "--canister", "-c", help="Target realm canister ID"),
     network: str = typer.Option("local", "--network", "-n", help="Network: local, ic"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity to use"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
     raw_json: bool = typer.Option(False, "--json", help="Output raw JSON (for runtime-list)"),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r",
@@ -138,6 +124,13 @@ def extension(
         None, "--frontend-canister",
         help="Realm frontend asset canister (runtime-install: upload frontend-rt bundle same-origin)",
     ),
+    realm_registry: Optional[str] = typer.Option(
+        None, "--realm-registry",
+        help="Realm registry whose catalog keeps the sha256 of each release's list (reinstall-by-list)",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show the table against the release's list, install nothing (reinstall-by-list)",
+    ),
 ) -> None:
     """Manage Realm extensions."""
     extension_command(
@@ -156,6 +149,8 @@ def extension(
         namespace_prefix,
         skip_publish_marker,
         frontend_canister,
+        realm_registry,
+        dry_run,
     )
 
 
@@ -169,7 +164,7 @@ def codex(
     source_dir: str = typer.Option(".", "--source-dir", help="Source directory for codex package"),
     canister: Optional[str] = typer.Option(None, "--canister", "-c", help="Target realm canister ID"),
     network: str = typer.Option("local", "--network", "-n", help="Network: local, ic"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity to use"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
     raw_json: bool = typer.Option(False, "--json", help="Output raw JSON (for runtime-list)"),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r",
@@ -237,7 +232,7 @@ def wasm(
     ),
     output: Optional[str] = typer.Option(None, "--output", "-o", help="Output file path"),
     network: str = typer.Option("ic", "--network", "-n", help="Network: local, ic"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity to use"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
 ) -> None:
     """Manage realm base WASM (Layer 1).
 
@@ -278,6 +273,7 @@ def wasm(
 # (end-to-end on-chain deploy_realm was removed; use the registry queue).
 # ---------------------------------------------------------------------------
 installer_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="installer",
     help="realm_installer utilities (e.g. health).",
 )
@@ -294,7 +290,7 @@ def installer_health(
         "ic", "--network", "-n", help="Network: local, staging, demo, test, ic"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
 ) -> None:
     """Call realm_installer.health (liveness + chunk limits)."""
@@ -325,7 +321,7 @@ def new(
         "-i",
         help=(
             "Realm only (required): identity that pays credits, is manifest.founder, "
-            "and runs setup. II-linked, or a dfx key (e.g. deployer) together with --co-admin."
+            "and runs setup. II-linked, or a plain key (e.g. deployer) together with --co-admin."
         ),
     ),
     package_id: Optional[str] = typer.Option(
@@ -389,8 +385,8 @@ def new(
     token_symbol: Optional[str] = typer.Option(
         None,
         "--token-symbol",
-        help="Treasury token symbol: REALMS, ckBTC, ckUSDC, ckEURC, or any "
-        "symbol together with --token-canister (default: REALMS)",
+        help="Treasury token symbol: one the realm offers, such as TEST, or any "
+        "symbol together with --token-canister (default: the realm's own or test money)",
     ),
     token_canister: Optional[str] = typer.Option(
         None, "--token-canister", help="Existing token canister id"
@@ -410,6 +406,12 @@ def new(
         help="Allow join without invite (overrides spec to true)",
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation"),
+    install_unlisted: bool = typer.Option(
+        False, "--install-unlisted",
+        help="Realm only: where the realm's release lists no packages, install them as the file registry holds them "
+             "now, whoever published them and whether or not anyone reviewed them. Without it such a create stops; "
+             "a local network needs no flag.",
+    ),
     resume: Optional[str] = typer.Option(
         None, "--resume", help="Continue from an existing installer job_id"
     ),
@@ -428,8 +430,8 @@ def new(
         None,
         "--co-admin",
         help=(
-            "II principal to register as a second admin after launch "
-            "(admin profile + root org). Required when --identity is a dfx "
+            "II principal to register as a second admin before the launch "
+            "(admin profile + root org); Dominion and Syntropia leave no admin after it. Required when --identity is a plain "
             "deploy key (deployer, my_dev_identity_1)."
         ),
     ),
@@ -437,7 +439,7 @@ def new(
         None,
         "--log-file",
         help=(
-            "Write the full run transcript (console + dfx/icp output) to this path. "
+            "Write the full run transcript (console + icp output) to this path. "
             "A file path gets _YYYYMMDD_HHMMSS before the extension; a directory "
             "gets realms-new-<env>_YYYYMMDD_HHMMSS.log. "
             "Default: <repo>/logs/realms-new-<env>_YYYYMMDD_HHMMSS.log"
@@ -472,16 +474,17 @@ def new(
 
     --deploy-mode=gaas (default) mirrors the *.gos.earth wizard: charges 5
     registry credits, enqueues request_deployment, then completes founder
-    setup (codex / token / branding / launch). --from-stage resumes after a
-    named stage (same idea as gaas new --from-phase).
+    setup (codex / token / branding), co-admin, config and data, and launches:
+    from the launch what the codex puts to a vote is only proposed.
+    --from-stage resumes after a named stage (same idea as gaas new --from-phase).
 
     --deploy-mode=standalone deploys two canisters from the Realms GitHub
     release (or --version latest). No credits, no installer, not listed on
     any GaaS portal.
 
-    When --identity is a dfx key, pass --co-admin <your-II-principal> (copy it
+    When --identity is a plain key, pass --co-admin <your-II-principal> (copy it
     from the browser after logging into *.gos.earth). You log in as that II
-    user with real admin rights; deployer remains the founder User.
+    user, an admin where the codex keeps admins; deployer remains the founder User.
 
     Example:
       gaas new environments/demo.json --identity deployer --network ic --yes
@@ -553,6 +556,7 @@ def new(
             members=members,
             open_registration=True if open_registration else None,
             yes=yes,
+            install_unlisted=install_unlisted,
             resume=resume,
             from_stage=from_stage,
             co_admin=co_admin,
@@ -562,60 +566,6 @@ def new(
     finally:
         print_log_path()
         stop_run_log()
-
-
-@app.command("deploy", rich_help_panel="Lifecycle")
-def deploy(
-    network: Optional[str] = typer.Option(
-        None, "--network", "-n",
-        help="dfx network (default: local)",
-    ),
-    mode: Optional[str] = typer.Option(
-        None, "--mode", "-m",
-        help="Deploy mode: auto, upgrade, reinstall",
-    ),
-    identity: Optional[str] = typer.Option(
-        None, "--identity", "-i",
-        help="Identity name or PEM file path for deployment",
-    ),
-    folder: Optional[str] = typer.Option(
-        None, "--folder", "-f",
-        help="Path to a generated realm folder (auto-detected under the realms folder)",
-    ),
-    clean: bool = typer.Option(
-        False, "--clean",
-        help="Clean deployment (wipes state)",
-    ),
-    plain_logs: bool = typer.Option(
-        False, "--plain-logs",
-        help="Show full verbose output instead of progress UI",
-    ),
-    registry: Optional[str] = typer.Option(
-        None, "--registry",
-        help="Registry canister ID for realm registration",
-    ),
-) -> None:
-    """dfx-deploy a generated realm folder to a local replica.
-
-    \b
-      realms deploy --folder ./my_realms/realm_dominion
-      realms deploy --folder ./my_realms/realm_dominion --mode reinstall
-
-    \b
-    Fleet environments are converged by `casals up` from casals.json
-    (docs/deployment/README.md); new realms on a live GOS go through
-    `realms new --gaas-config`.
-    """
-    deploy_command(
-        config_file=None,
-        folder=folder,
-        network=network or "local",
-        clean=clean,
-        identity=identity,
-        mode=mode or "auto",
-        plain_logs=plain_logs,
-        registry=registry,
-    )
 
 
 @app.command("test", rich_help_panel="Development")
@@ -689,25 +639,27 @@ def status(
     except Exception as e:
         console.print(f"  ❌ Could not check backend status: {e}")
 
-    # Check dfx replica status
-    console.print("\n[bold]dfx Replica:[/bold]")
+    # Check the network
+    console.print("\n[bold]Network:[/bold]")
     try:
         import subprocess
 
-        cmd = ["dfx", "ping", effective_network]
+        from .commands.extension import _ICP_NETWORK_ALIASES
 
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        icp_network = _ICP_NETWORK_ALIASES.get(effective_network, effective_network)
+        result = subprocess.run(["icp", "network", "ping", icp_network], capture_output=True, text=True, timeout=5)
         if result.returncode == 0:
-            console.print("  ✅ dfx replica is running")
+            console.print(f"  ✅ {icp_network} is answering")
         else:
-            console.print("  ❌ dfx replica is not running")
+            console.print(f"  ❌ {icp_network} is not answering")
     except Exception:
-        console.print("  ❌ dfx replica is not running")
+        console.print("  ❌ the network is not answering")
 
 
 # Create mundus subcommand group
-mundus_app = typer.Typer(name="mundus", help="A mundus: several realms, deployed (deploy) or on this machine (up)")
+mundus_app = typer.Typer(pretty_exceptions_show_locals=False, name="mundus", help="A mundus: several realms, deployed (deploy) or on this machine (up)")
 app.add_typer(mundus_app, name="mundus", rich_help_panel="Lifecycle")
+app.add_typer(prodcopy_app, name="prodcopy", rich_help_panel="Lifecycle")
 
 
 @mundus_app.command("deploy")
@@ -913,7 +865,7 @@ def mundus_down(mundus: str = _MUNDUS_OPTION) -> None:
 
 
 # Create files subcommand group
-files_app = typer.Typer(name="files", help="File registry operations")
+files_app = typer.Typer(pretty_exceptions_show_locals=False, name="files", help="File registry operations")
 app.add_typer(files_app, name="files", rich_help_panel="Lifecycle")
 app.add_typer(domains_app, name="domains", rich_help_panel="Lifecycle")
 
@@ -921,13 +873,13 @@ app.add_typer(domains_app, name="domains", rich_help_panel="Lifecycle")
 @files_app.command("publish")
 def files_publish(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     extensions_only: bool = typer.Option(
         False, "--extensions-only", help="Only publish extensions"
@@ -941,12 +893,55 @@ def files_publish(
     codices_filter: str = typer.Option(
         "", "--codices", help="Specific codices to publish, comma-separated (default: all)"
     ),
+    lock: Optional[str] = typer.Option(
+        None, "--lock", help="A release's packages.lock.json: publish only packages with the digest it lists"
+    ),
 ) -> None:
     """Publish extensions and codices to the file registry."""
     ext_names = [s.strip() for s in extensions_filter.split(",") if s.strip()] if extensions_filter else None
     codex_names = [s.strip() for s in codices_filter.split(",") if s.strip()] if codices_filter else None
     files_publish_command(network, registry, identity, extensions_only, codices_only,
-                          extension_names=ext_names, codex_names=codex_names)
+                          extension_names=ext_names, codex_names=codex_names, lock=lock)
+
+
+@files_app.command("lock")
+def files_lock(
+    version: str = typer.Option(..., "--version", help="The release, without a leading v: 0.8.3, or main"),
+    out: str = typer.Option("packages.lock.json", "--out", help="Where to write the list"),
+    from_tar: Optional[str] = typer.Option(
+        None, "--from-tar", help="Compute it from a tar of `realms files pack-packages` instead of the checkout"
+    ),
+) -> None:
+    """Write the list of the packages a release offers (packages.lock.json): each codex and extension with its version
+    and the digest a realm's install computes, from the checkout (bundles built) or from its packages' tar."""
+    from .commands.files import files_lock_command
+
+    files_lock_command(version, out, from_tar)
+
+
+@files_app.command("pack-packages")
+def files_pack_packages(
+    out: str = typer.Option("packages.tar.gz", "--out", help="Where to write the tar"),
+) -> None:
+    """Write every package of the checkout, as a publish uploads it (bundles built), as one deterministic tar of
+    ext/<id>/<version>/<path>: what a release's packages are published from."""
+    from .commands.files import files_pack_packages_command
+
+    files_pack_packages_command(out)
+
+
+@files_app.command("publish-packages")
+def files_publish_packages(
+    tar: str = typer.Argument(..., help="The release's packages tar (`realms files pack-packages`)"),
+    lock: str = typer.Option(..., "--lock", help="The release's packages.lock.json"),
+    network: str = typer.Option("ic", "--network", "-n", help="network the file registry lives on (ic, local)"),
+    registry: Optional[str] = typer.Option(None, "--registry", "-r", help="File registry canister ID"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
+) -> None:
+    """Publish a release's packages exactly as its tar holds them, once every one is checked against its list."""
+    from .commands.files import files_publish_packages_command
+
+    files_publish_packages_command(tar, lock, network, registry, identity)
 
 
 @files_app.command("publish-assistant")
@@ -955,13 +950,13 @@ def files_publish_assistant(
         ..., "--source-dir", help="Path to assistant package (manifest.json + prompts/)"
     ),
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     version: Optional[str] = typer.Option(
         None, "--version", "-v", help="Override version from manifest.json"
@@ -974,13 +969,13 @@ def files_publish_assistant(
 @files_app.command("publish-branding")
 def files_publish_branding(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     realms_filter: str = typer.Option(
         "", "--realms", help="Specific realms to publish branding for, comma-separated (default: all)"
@@ -994,7 +989,7 @@ def files_publish_branding(
 @files_app.command("publish-release")
 def files_publish_release(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     family: str = typer.Option(
         "realm", "--family", help="Artifact family base name (default: realm)"
@@ -1012,7 +1007,7 @@ def files_publish_release(
         None, "--registry", "-r", help="file_registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     casals: Optional[str] = typer.Option(
         None, "--casals", help="Casals canister ID (authorize WASMs after upload)"
@@ -1023,6 +1018,11 @@ def files_publish_release(
     registry_backend: Optional[str] = typer.Option(
         None, "--registry-backend", help="realm_registry_backend canister ID (publish_version)"
     ),
+    packages_lock: Optional[str] = typer.Option(
+        None, "--packages-lock",
+        help="The release's packages.lock.json (`realms files lock`): uploaded as release/<version>/, its sha256 "
+             "sent to publish_version",
+    ),
 ) -> None:
     """Publish a realm release (backend WASM + frontend bundle) fully on-chain to
     file_registry, then optionally authorize the WASMs in Casals and record the
@@ -1031,24 +1031,36 @@ def files_publish_release(
         network=network, family=family, version=version,
         backend_wasm=backend_wasm, frontend_dist=frontend_dist,
         registry=registry, identity=identity, casals=casals,
-        assets_wasm=assets_wasm, registry_backend=registry_backend,
+        assets_wasm=assets_wasm, registry_backend=registry_backend, packages_lock=packages_lock,
     )
 
 
 @files_app.command("reset")
 def files_reset(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "local", "--network", "-n", help="network the file registry lives on (local; another needs --allow-non-local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
+    ),
+    allow_non_local: bool = typer.Option(
+        False, "--allow-non-local", help="Allow a reset on a network other than a local replica"
+    ),
+    confirm_id: Optional[str] = typer.Option(
+        None, "--confirm-id", help="The canister id, when there is no terminal to type it in"
     ),
 ) -> None:
-    """Wipe and reinstall the file registry canister."""
-    files_reset_command(network, registry, identity)
+    """Wipe and reinstall the file registry canister, with the pinned file-registry release.
+
+    Asks for the canister id to be typed first. Only on a local replica unless --allow-non-local."""
+    try:
+        files_reset_command(network, registry, identity, allow_non_local=allow_non_local, confirm_id=confirm_id)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
 
 
 @files_app.command("build")
@@ -1063,115 +1075,8 @@ def files_build(
 
 
 # Create realm subcommand group
-realm_app = typer.Typer(name="realm", help="Realm-specific operations")
+realm_app = typer.Typer(pretty_exceptions_show_locals=False, name="realm", help="Realm-specific operations")
 app.add_typer(realm_app, name="realm", rich_help_panel="Lifecycle")
-
-
-@realm_app.command("create")
-def realm_create(
-    output_dir: str = typer.Option(
-        REALM_FOLDER, "--output-dir", help="Output directory"
-    ),
-    realm_name: str = typer.Option(
-        "Generated Demo Realm", "--realm-name", help="Name of the realm"
-    ),
-    manifest: Optional[str] = typer.Option(
-        "examples/demo/realm1/manifest.json", "--manifest", help="Path to realm manifest.json (defaults to realm1 template)"
-    ),
-    random: bool = typer.Option(
-        False, "--random/--no-random", help="Generate random realm data"
-    ),
-    members: Optional[int] = typer.Option(
-        None, "--members", help="Number of members to generate (overrides manifest)"
-    ),
-    organizations: Optional[int] = typer.Option(
-        None, "--organizations", help="Number of organizations to generate (overrides manifest)"
-    ),
-    transactions: Optional[int] = typer.Option(
-        None, "--transactions", help="Number of transactions to generate (overrides manifest)"
-    ),
-    disputes: Optional[int] = typer.Option(
-        None, "--disputes", help="Number of disputes to generate (overrides manifest)"
-    ),
-    seed: Optional[int] = typer.Option(
-        None, "--seed", help="Random seed for reproducible generation (overrides manifest)"
-    ),
-    network: str = typer.Option(
-        "local", "--network", help="Target network for deployment"
-    ),
-    deploy: bool = typer.Option(
-        False, "--deploy", help="Deploy the realm after creation"
-    ),
-    identity: Optional[str] = typer.Option(
-        None, "--identity", help="Path to identity PEM file or identity name for dfx"
-    ),
-    mode: str = typer.Option(
-        "auto", "--mode", "-m", help="Deploy mode: 'auto', 'upgrade' or 'reinstall' (auto picks install/upgrade)"
-    ),
-    bare: bool = typer.Option(
-        False, "--bare", help="Create minimal realm (canisters only, no extensions or data)"
-    ),
-    no_demo_data: bool = typer.Option(
-        False, "--no-demo-data", help="Skip generating demo/fake data (users, orgs, accounting). Extensions and codex files are still included."
-    ),
-    plain_logs: bool = typer.Option(
-        False, "--plain-logs", help="Show full verbose output instead of progress UI during deployment"
-    ),
-    registry: Optional[str] = typer.Option(
-        None, "--registry", help="Registry canister ID for realm registration during deployment"
-    ),
-) -> None:
-    """Create a new realm. Use --manifest for template or flags for custom configuration."""
-    create_command(
-        output_dir,
-        realm_name,
-        manifest,
-        random,
-        members,
-        organizations,
-        transactions,
-        disputes,
-        seed,
-        network,
-        deploy,
-        identity,
-        mode,
-        bare,
-        no_demo_data,
-        plain_logs,
-        registry=registry,
-    )
-
-
-@realm_app.command("deploy")
-def realm_deploy(
-    folder: Optional[str] = typer.Option(
-        None, "--folder", "-f", help="Path to realm folder to deploy"
-    ),
-    config_file: Optional[str] = typer.Option(
-        None, "--config-file", help="Path to custom dfx.json"
-    ),
-    network: str = typer.Option(
-        "local", "--network", "-n", help="Network to deploy to"
-    ),
-    clean: bool = typer.Option(
-        False, "--clean", help="Clean deployment (wipes state)"
-    ),
-    identity: Optional[str] = typer.Option(
-        None, "--identity", help="Identity file or name for IC deployment"
-    ),
-    mode: str = typer.Option(
-        "auto", "--mode", "-m", help="Deployment mode (auto, upgrade, reinstall)"
-    ),
-    plain_logs: bool = typer.Option(
-        False, "--plain-logs", help="Show full verbose output instead of progress UI"
-    ),
-    registry: Optional[str] = typer.Option(
-        None, "--registry", help="Registry canister ID for realm registration"
-    ),
-) -> None:
-    """dfx-deploy a generated realm folder: realms realm deploy --folder <path> --network <net>."""
-    deploy_command(config_file, folder, network, clean, identity, mode, plain_logs, registry=registry)
 
 
 @realm_app.command("call")
@@ -1286,45 +1191,8 @@ def realm_call(
 
 
 # Create quarter subcommand group under realm
-quarter_app = typer.Typer(name="quarter", help="Manage quarters within a realm")
+quarter_app = typer.Typer(pretty_exceptions_show_locals=False, name="quarter", help="Manage quarters within a realm")
 realm_app.add_typer(quarter_app, name="quarter")
-
-
-@quarter_app.command("create")
-def realm_quarter_create(
-    realm_ref: str = typer.Argument(help="Parent realm canister ID or name"),
-    quarter_name: str = typer.Option(..., "--quarter-name", help="Name for the new quarter"),
-    output_dir: str = typer.Option(
-        REALM_FOLDER, "--output-dir", help="Output directory for quarter files"
-    ),
-    network: str = typer.Option("local", "--network", "-n", help="Network to deploy to"),
-    deploy: bool = typer.Option(
-        False, "--deploy", help="Deploy the quarter after creation"
-    ),
-    identity: Optional[str] = typer.Option(
-        None, "--identity", help="Identity for IC deployment"
-    ),
-    mode: str = typer.Option(
-        "auto", "--mode", "-m", help="Deploy mode: auto, upgrade, or reinstall"
-    ),
-    manifest: Optional[str] = typer.Option(
-        None, "--manifest", help="Path to realm manifest.json for the quarter"
-    ),
-    bare: bool = typer.Option(
-        False, "--bare", help="Create minimal quarter (canisters only, no extensions or data)"
-    ),
-    plain_logs: bool = typer.Option(
-        False, "--plain-logs", help="Show full verbose output instead of progress UI"
-    ),
-    capital: bool = typer.Option(
-        False, "--capital", help="Designate this quarter as the federation capital"
-    ),
-) -> None:
-    """Create a new quarter backend and register it with a parent realm."""
-    quarter_create_command(
-        realm_ref, quarter_name, network, identity, mode,
-        output_dir, deploy, manifest, bare, plain_logs, capital,
-    )
 
 
 @quarter_app.command("register")
@@ -1390,18 +1258,19 @@ def realm_quarter_join_federation(
 
 
 # Create registry subcommand group
-registry_app = typer.Typer(name="registry", help="Realm registry operations")
+registry_app = typer.Typer(pretty_exceptions_show_locals=False, name="registry", help="Realm registry operations")
 app.add_typer(registry_app, name="registry", rich_help_panel="Lifecycle")
 
 # Create registry realm subgroup
-registry_realm_app = typer.Typer(name="realm", help="Manage realms in registry")
+registry_realm_app = typer.Typer(pretty_exceptions_show_locals=False, name="realm", help="Manage realms in registry")
 registry_app.add_typer(registry_realm_app, name="realm")
 
 # Create registry billing subgroup
-registry_billing_app = typer.Typer(name="billing", help="Manage credits and billing")
+registry_billing_app = typer.Typer(pretty_exceptions_show_locals=False, name="billing", help="Manage credits and billing")
 registry_app.add_typer(registry_billing_app, name="billing")
 
 registry_listing_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="listing", help="Listings with no canister behind them (directory and globe)"
 )
 registry_app.add_typer(registry_listing_app, name="listing")
@@ -1412,7 +1281,7 @@ def registry_listing_publish(
     spec: str = typer.Argument(..., help="Listings spec (JSON)"),
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
     canister_id: Optional[str] = typer.Option(None, "--canister-id", help="Registry canister ID"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity (a listing publisher)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity (a listing publisher)"),
     file_registry: Optional[str] = typer.Option(
         None, "--file-registry", help="File registry canister that stores the listings' logos and backgrounds"
     ),
@@ -1429,7 +1298,7 @@ def registry_listing_remove(
     listing_id: Optional[str] = typer.Option(None, "--id", help="Remove one listing"),
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
     canister_id: Optional[str] = typer.Option(None, "--canister-id", help="Registry canister ID"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity (the listing's publisher)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity (the listing's publisher)"),
 ) -> None:
     """Remove listings you published."""
     from .commands.listings import remove_command
@@ -1441,7 +1310,7 @@ def registry_listing_remove(
 def registry_listing_list(
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
     canister_id: Optional[str] = typer.Option(None, "--canister-id", help="Registry canister ID"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity"),
 ) -> None:
     """Every listing in the registry, page by page."""
     from .commands.listings import list_command
@@ -1495,7 +1364,7 @@ def registry_add(
     # Auto-derive frontend canister ID and URL
     try:
         result = subprocess.run(
-            ["dfx", "canister", "id", "realm_frontend", "--network", network],
+            ["icp", "canister", "status", "realm_frontend", "--id-only", "-e", network],
             capture_output=True, text=True, check=True, timeout=5
         )
         frontend_canister_id = result.stdout.strip()
@@ -1516,7 +1385,7 @@ def registry_add(
     if not is_canister_id(registry_canister_id):
         try:
             registry_canister_id = subprocess.run(
-                ["dfx", "canister", "id", registry_canister_id, "--network", network],
+                ["icp", "canister", "status", registry_canister_id, "--id-only", "-e", network],
                 capture_output=True, text=True, check=True, timeout=5
             ).stdout.strip()
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -1628,36 +1497,6 @@ def registry_count(
     registry_count_command(network, canister_id)
 
 
-@registry_app.command("create")
-def registry_create(
-    registry_name: Optional[str] = typer.Option(None, "--name", help="Registry name"),
-    output_dir: str = typer.Option(".realms", "--output-dir", "-o", help="Base output directory"),
-    network: str = typer.Option("local", "--network", "-n", help="Network to deploy to"),
-    deploy: bool = typer.Option(
-        False, "--deploy", help="Deploy the registry after creation"
-    ),
-    identity: Optional[str] = typer.Option(
-        None, "--identity", help="Path to identity PEM file or identity name for dfx"
-    ),
-    mode: str = typer.Option(
-        "auto", "--mode", "-m", help="Deploy mode: 'auto', 'upgrade' or 'reinstall' (auto picks install/upgrade)"
-    ),
-) -> None:
-    """Create a new registry instance."""
-    registry_create_command(registry_name, output_dir, network, deploy, identity, mode)
-
-
-@registry_app.command("deploy")
-def registry_deploy(
-    folder: str = typer.Option(..., "--folder", "-f", help="Path to registry directory"),
-    network: str = typer.Option("local", "--network", "-n", help="Network to deploy to"),
-    mode: str = typer.Option("auto", "--mode", "-m", help="Deployment mode (auto, upgrade, reinstall)"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="Identity file for IC deployment"),
-) -> None:
-    """Deploy a registry instance."""
-    registry_deploy_command(folder, network, mode, identity)
-
-
 @registry_app.command("status")
 def registry_status(
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
@@ -1677,7 +1516,9 @@ def registry_call(
     canister_id: Optional[str] = typer.Option(
         None, "--canister-id", help="Registry canister ID (auto-detected if not provided)"
     ),
-    output: str = typer.Option("json", "--output", "-o", help="Output format: json or candid"),
+    output: str = typer.Option(
+        "json", "--output", "-o", help="json: the JSON text the method replies; candid: the Candid reply"
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show verbose output"),
 ) -> None:
     """Call a method on the registry backend canister directly."""
@@ -1700,17 +1541,13 @@ def registry_call(
         console.print(f"[dim]Method: {method}[/dim]")
         console.print(f"[dim]Args: {args}[/dim]\n")
 
-    cmd = ["dfx", "canister", "call", "--network", network, effective_canister, method, args]
-    if output == "json":
-        cmd.extend(["--output", "json"])
+    from .commands.extension import _icp_call_raw, _parse_candid_string
 
     try:
-        import os
-        env = os.environ.copy()
-        env["DFX_WARNING"] = "-mainnet_plaintext_identity"
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+        result = _icp_call_raw(effective_canister, method, args, network, None, timeout=60)
         if result.returncode == 0:
-            print(result.stdout.strip())
+            # json: the text of a one-text reply, which is JSON for the registry's methods.
+            print(_parse_candid_string(result.stdout) if output == "json" else result.stdout.strip())
         else:
             if result.stderr:
                 sys.stderr.write(f"Error: {result.stderr}\n")
@@ -1725,40 +1562,8 @@ def registry_call(
 
 # ============== Marketplace Commands ==============
 
-marketplace_app = typer.Typer(name="marketplace", help="Extension marketplace operations")
+marketplace_app = typer.Typer(pretty_exceptions_show_locals=False, name="marketplace", help="Extension marketplace operations")
 app.add_typer(marketplace_app, name="marketplace", rich_help_panel="Lifecycle")
-
-
-@marketplace_app.command("deploy")
-def marketplace_deploy(
-    network: str = typer.Option("local", "--network", "-n", help="Network to deploy to"),
-    mode: str = typer.Option("auto", "--mode", "-m", help="Deploy mode: auto, install, upgrade, reinstall"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity name or PEM file"),
-    with_registry: Optional[bool] = typer.Option(
-        None,
-        "--with-registry/--no-with-registry",
-        help="Also deploy file_registry alongside the marketplace (default: True for local, False elsewhere).",
-    ),
-    file_registry_canister_id: Optional[str] = typer.Option(
-        None,
-        "--file-registry-canister-id",
-        help="file_registry canister id to wire into the marketplace (defaults to dfx-resolved id).",
-    ),
-    billing_service_principal: Optional[str] = typer.Option(
-        None,
-        "--billing-service-principal",
-        help="Off-chain billing service principal allowed to call record_license_payment.",
-    ),
-) -> None:
-    """Deploy the marketplace canisters from src/marketplace_*."""
-    marketplace_deploy_command(
-        network=network,
-        mode=mode,
-        identity=identity,
-        with_registry=with_registry,
-        file_registry_canister_id=file_registry_canister_id,
-        billing_service_principal=billing_service_principal,
-    )
 
 
 @marketplace_app.command("call")
@@ -1766,20 +1571,14 @@ def marketplace_call(
     method: str = typer.Argument(help="Backend method to call (e.g. status, list_marketplace_extensions)"),
     args: str = typer.Argument("()", help="Candid arguments for the method"),
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
-    canister_id: Optional[str] = typer.Option(None, "--canister-id", help="Override marketplace canister ID"),
-    output: str = typer.Option("json", "--output", "-o", help="Output format: json or candid"),
+    canister_id: Optional[str] = typer.Option(None, "--canister-id", help="marketplace_backend canister ID (required)"),
+    output: str = typer.Option(
+        "json", "--output", "-o", help="json: the JSON text the method replies; candid: the Candid reply"
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show verbose output"),
 ) -> None:
     """Call a method on the marketplace_backend canister directly."""
     marketplace_call_command(method, args, network, canister_id, output, verbose)
-
-
-@marketplace_app.command("status")
-def marketplace_status(
-    network: str = typer.Option("local", "--network", "-n", help="Network to query"),
-) -> None:
-    """Pretty-print the marketplace_backend status()."""
-    marketplace_status_command(network=network)
 
 
 @marketplace_app.command("publish")
@@ -1787,20 +1586,31 @@ def marketplace_publish(
     marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
     registry: str = typer.Option(..., "--registry", "-r", help="File registry the packages were published to (`realms files publish --registry`)"),
     network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="Identity licensed + reviewer on the marketplace (the sheet's operator)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="Identity that publishes: licensed on the marketplace (the sheet's operator)"),
     extensions_only: bool = typer.Option(False, "--extensions-only"),
     codices_only: bool = typer.Option(False, "--codices-only"),
     extensions_filter: str = typer.Option("", "--extensions", help="Comma-separated extension ids (default: all)"),
     codices_filter: str = typer.Option("", "--codices", help="Comma-separated codex ids (default: all)"),
-    approve: bool = typer.Option(True, "--approve/--no-approve", help="Review-approve each listing after creating it"),
+    approve: bool = typer.Option(True, "--approve/--no-approve", help="Have each listing reviewed after creating it"),
+    reviewer_identity: Optional[str] = typer.Option(
+        None, "--reviewer-identity",
+        help="Identity that reviews the listings: a marketplace reviewer other than --identity. Without it the "
+             "listings wait for a review, and the command says how to give it"),
+    review_only: bool = typer.Option(
+        False, "--review-only", help="Only review the listings, as --reviewer-identity: from any machine with that key"),
+    packages_lock: Optional[str] = typer.Option(
+        None, "--packages-lock",
+        help="A release's packages.lock.json: each review names the digest it lists (staging, production). Without it "
+             "a review names the digest of what the registry holds now"),
 ) -> None:
-    """Create/update and approve a marketplace listing for every first-party extension and codex."""
+    """Create/update a marketplace listing for every first-party extension and codex, and have a reviewer approve it."""
     from .commands.marketplace_publish import marketplace_publish_command
 
     marketplace_publish_command(
         marketplace=marketplace, registry=registry, network=network, identity=identity,
         extensions_only=extensions_only, codices_only=codices_only,
         extensions_filter=extensions_filter, codices_filter=codices_filter, approve=approve,
+        reviewer_identity=reviewer_identity, review_only=review_only, packages_lock=packages_lock,
     )
 
 
@@ -1809,16 +1619,34 @@ def marketplace_transfer(
     marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
     to: str = typer.Option(..., "--to", help="Principal that becomes the owner"),
     network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="Current owner, or a controller of the marketplace"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="Current owner (who offers), or an admin of the marketplace (who hands over at once)"),
     extensions: str = typer.Option("", "--extensions", help="Comma-separated extension ids (default: every listing the signer owns)"),
     codices: str = typer.Option("", "--codices", help="Comma-separated codex ids"),
     assistants: str = typer.Option("", "--assistants", help="Comma-separated assistant ids"),
 ) -> None:
-    """Hand marketplace listings to another principal, keeping version and review state."""
+    """Hand marketplace listings to another principal, keeping version and review state: an admin at once, an owner by an offer the recipient accepts."""
     from .commands.marketplace_transfer import marketplace_transfer_command
 
     marketplace_transfer_command(
         marketplace=marketplace, to=to, network=network, identity=identity,
+        extensions=extensions, codices=codices, assistants=assistants,
+    )
+
+
+@marketplace_app.command("accept-transfer")
+def marketplace_accept_transfer(
+    marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
+    network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="The key the listings are offered to"),
+    extensions: str = typer.Option("", "--extensions", help="Comma-separated extension ids"),
+    codices: str = typer.Option("", "--codices", help="Comma-separated codex ids"),
+    assistants: str = typer.Option("", "--assistants", help="Comma-separated assistant ids"),
+) -> None:
+    """Take over marketplace listings their owner offered to the signer (needs a developer licence)."""
+    from .commands.marketplace_transfer import marketplace_accept_transfer_command
+
+    marketplace_accept_transfer_command(
+        marketplace=marketplace, network=network, identity=identity,
         extensions=extensions, codices=codices, assistants=assistants,
     )
 
@@ -1882,7 +1710,7 @@ def billing_redeem_voucher(
     principal_id: str = typer.Option(..., "--principal", "-p", help="User principal ID"),
     code: str = typer.Option(..., "--code", "-c", help="Voucher code to redeem"),
     billing_url: str = typer.Option(
-        "https://billing.realmsgos.dev", "--billing-url", help="Billing service URL"
+        ..., "--billing-url", help="Billing service URL (https): the environment's own, no default"
     ),
 ) -> None:
     """Redeem a voucher code to add credits to a user's balance."""
@@ -1895,7 +1723,7 @@ def registry_deploy_realm(
     network: str = typer.Option(
         "ic",
         "--network",
-        help="dfx network the registry lives on (ic, local, …)",
+        help="network the registry lives on (ic, local, …)",
     ),
     registry_canister: Optional[str] = typer.Option(
         None,
@@ -1903,7 +1731,7 @@ def registry_deploy_realm(
         help="realm_registry_backend canister id (required; see `casals export`)",
     ),
 ) -> None:
-    """Enqueue a realm deploy via realm_registry_backend.request_deployment (uses dfx identity)."""
+    """Enqueue a realm deploy via realm_registry_backend.request_deployment (as the icp identity)."""
     realm_deploy_realm_command(realm_name, network, registry_canister)
 
 
@@ -1913,7 +1741,7 @@ def registry_deploy_status(
     network: str = typer.Option(
         "ic",
         "--network",
-        help="dfx network the installer lives on (ic, local, …)",
+        help="network the installer lives on (ic, local, …)",
     ),
     installer_canister: Optional[str] = typer.Option(
         None,
@@ -1929,104 +1757,6 @@ def registry_deploy_status(
 
 
 # Realm context management commands
-@realm_app.command("ls")
-def realm_ls(
-    base_dir: Optional[str] = typer.Option(
-        None, "--dir", "-d", help="Base directory to search for realms"
-    ),
-) -> None:
-    """List all available realm folders."""
-    from rich.table import Table
-    
-    console.print("[bold blue]📁 Available Realms[/bold blue]\n")
-    
-    realms = list_realm_folders(base_dir)
-    
-    if not realms:
-        console.print(f"[yellow]No realm folders found in {base_dir or REALM_FOLDER}[/yellow]")
-        console.print(f"\n[dim]💡 Create a realm with: realms create --realm-name <name>[/dim]")
-        return
-    
-    # Get current realm folder to highlight it
-    current_folder = get_current_realm_folder()
-    
-    # Create table
-    table = Table(show_header=True, header_style="bold cyan")
-    table.add_column("#", style="dim", width=3)
-    table.add_column("Name", style="white")
-    table.add_column("Network", style="cyan", width=10)
-    table.add_column("Status", style="green", width=10)
-    table.add_column("Canisters", justify="right", width=10)
-    table.add_column("Modified", style="dim", width=20)
-    
-    for i, realm in enumerate(realms, 1):
-        is_current = current_folder and realm["path"] == current_folder
-        
-        # Format status with color
-        status = realm["status"]
-        if status == "deployed":
-            status_str = "[green]deployed[/green]"
-        else:
-            status_str = "[yellow]created[/yellow]"
-        
-        # Format name with indicator if current
-        name = realm["name"]
-        if is_current:
-            name = f"[bold green]► {name}[/bold green]"
-        
-        # Format date
-        date_str = ""
-        if realm["created"]:
-            date_str = realm["created"].strftime("%Y-%m-%d %H:%M")
-        
-        table.add_row(
-            str(i),
-            name,
-            realm["network"],
-            status_str,
-            str(realm["canister_count"]) if realm["canister_count"] else "-",
-            date_str,
-        )
-    
-    console.print(table)
-    
-    if current_folder:
-        console.print(f"\n[dim]Current realm: {current_folder}[/dim]")
-    
-    console.print(f"\n[dim]💡 Set active realm: realms realm set <# or name>[/dim]")
-
-
-@realm_app.command("set")
-def realm_set(
-    realm_id: str = typer.Argument(help="Realm index number or folder name"),
-    base_dir: Optional[str] = typer.Option(
-        None, "--dir", "-d", help="Base directory to search for realms"
-    ),
-) -> None:
-    """Set the current realm context by folder."""
-    console.print("[bold blue]🏛️  Setting Realm Context[/bold blue]\n")
-
-    realm = resolve_realm_by_id(realm_id, base_dir)
-    
-    if not realm:
-        console.print(f"[red]❌ Realm not found: {realm_id}[/red]")
-        console.print(f"\n[dim]💡 List available realms with: realms realm ls[/dim]")
-        raise typer.Exit(1)
-    
-    # Set both the realm folder and network
-    set_current_realm_folder(realm["path"])
-    set_current_realm(realm["name"])
-    if realm["network"] != "unknown":
-        set_current_network(realm["network"])
-
-    console.print(
-        f"[green]✅ Realm context set to: [bold]{realm['name']}[/bold][/green]"
-    )
-    console.print(f"[dim]   Folder: {realm['path']}[/dim]")
-    console.print(f"[dim]   Network: {realm['network']}[/dim]")
-    console.print(f"[dim]   Status: {realm['status']}[/dim]")
-    if realm["canister_count"]:
-        console.print(f"[dim]   Canisters: {realm['canister_count']}[/dim]")
 
 
 @realm_app.command("current")
@@ -2071,7 +1801,7 @@ def realm_current() -> None:
 
     if not current_folder and not current_realm and current_network == "local":
         console.print(
-            "\n[dim]💡 Set a realm with: realms realm ls && realms realm set <#>[/dim]"
+            "\n[dim]💡 Set a network with: realms network set <name>[/dim]"
         )
 
 
@@ -2101,8 +1831,8 @@ def realm_unset() -> None:
 
 @realm_app.command("status")
 def realm_status(
-    realm_ref: Optional[str] = typer.Argument(
-        None, help="Realm canister ID or name (e.g., 'Dominion' or 'xxxxx-xxxxx-xxxxx-xxxxx-cai')"
+    realm_ref: str = typer.Argument(
+        ..., help="Realm canister ID or name (e.g., 'Dominion' or 'xxxxx-xxxxx-xxxxx-xxxxx-cai')"
     ),
     network: Optional[str] = typer.Option(
         None, "--network", "-n", help="Network to use (overrides context)"
@@ -2113,203 +1843,24 @@ def realm_status(
     Examples:
         realms realm status Dominion --network staging
         realms realm status xxxxx-xxxxx-xxxxx-xxxxx-cai --network staging
-        realms realm status  # Uses local folder context
     """
     console.print("[bold blue]🏛️  Realm Status[/bold blue]\n")
 
     # Get effective network
     effective_network, _ = get_effective_network_and_canister(network, None)
-    
-    # If a realm reference is provided, resolve it to canister ID
-    if realm_ref:
-        try:
-            backend_canister_id, realm_name = resolve_realm_ref_to_canister_id(
-                realm_ref, effective_network
-            )
-            console.print(f"[dim]Realm: {realm_name}[/dim]")
-            console.print(f"[dim]Backend Canister: {backend_canister_id}[/dim]")
-            console.print(f"[dim]Network: {effective_network}[/dim]\n")
-            
-            # For remote realms, show info from the registry
-            _show_remote_realm_status(backend_canister_id, realm_name, effective_network)
-            return
-            
-        except ValueError as e:
-            console.print(f"[red]❌ {e}[/red]")
-            raise typer.Exit(1)
-    
-    # No realm_ref provided - use local folder context (existing behavior)
-    console.print(f"[dim]Network: {effective_network}[/dim]\n")
 
-    # Load canister IDs
     try:
-        import json
-        import subprocess
-        from pathlib import Path
-
-        # Use effective cwd which respects realm folder context
-        effective_cwd = get_effective_cwd()
-        if effective_cwd:
-            project_root = Path(effective_cwd)
-            console.print(f"[dim]Realm folder: {project_root}[/dim]\n")
-        else:
-            project_root = get_project_root()
-        
-        # Initialize variables for local network
-        local_port = "8000"  # Default port
-        candid_ui_id = None
-        
-        # For local network, get canister IDs dynamically from dfx
-        if effective_network == "local":
-            # Get list of canisters from dfx.json
-            dfx_json_path = project_root / "dfx.json"
-            if not dfx_json_path.exists():
-                console.print(
-                    "[yellow]⚠️  dfx.json not found in project root[/yellow]"
-                )
-                console.print(
-                    "[dim]Make sure you're in a Realms project directory[/dim]"
-                )
-                raise typer.Exit(1)
-            
-            with open(dfx_json_path, "r") as f:
-                dfx_config = json.load(f)
-            
-            canister_names = list(dfx_config.get("canisters", {}).keys())
-            
-            # Get network configuration for port
-            networks_config = dfx_config.get("networks", {})
-            local_network_config = networks_config.get("local", {})
-            bind_address = local_network_config.get("bind", "127.0.0.1:8000")
-            # Extract port from bind address (format: "127.0.0.1:8000")
-            local_port = bind_address.split(":")[-1] if ":" in bind_address else "8000"
-            
-            # Fetch canister IDs dynamically
-            canister_ids = {}
-            for canister_name in canister_names:
-                try:
-                    result = subprocess.run(
-                        ["dfx", "canister", "id", canister_name],
-                        capture_output=True,
-                        text=True,
-                        check=True,
-                        timeout=5,
-                        cwd=str(project_root)
-                    )
-                    canister_id = result.stdout.strip()
-                    canister_ids[canister_name] = {"local": canister_id}
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                    # Canister not deployed yet, skip it
-                    continue
-            
-            # Get Candid UI canister ID for backend URLs
-            candid_ui_id = None
-            try:
-                result = subprocess.run(
-                    ["dfx", "canister", "id", "__Candid_UI"],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                    timeout=5,
-                    cwd=str(project_root)
-                )
-                candid_ui_id = result.stdout.strip()
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                # Candid UI not available, will fall back to default
-                pass
-            
-            if not canister_ids:
-                console.print(
-                    "[yellow]⚠️  No canisters deployed on local network[/yellow]"
-                )
-                console.print(
-                    "[dim]Deploy canisters first with: dfx deploy[/dim]"
-                )
-                raise typer.Exit(1)
-        else:
-            # For non-local networks, read from canister_ids.json
-            canister_ids_path = project_root / "canister_ids.json"
-
-            if not canister_ids_path.exists():
-                console.print(
-                    "[yellow]⚠️  canister_ids.json not found in project root[/yellow]"
-                )
-                console.print(
-                    "[dim]Make sure you're in a Realms project directory or deploy first[/dim]"
-                )
-                raise typer.Exit(1)
-
-            with open(canister_ids_path, "r") as f:
-                canister_ids = json.load(f)
-
-            # Check if network has any canisters
-            has_canisters = False
-            for canister_name in canister_ids:
-                if effective_network in canister_ids[canister_name]:
-                    has_canisters = True
-                    break
-
-            if not has_canisters:
-                console.print(
-                    f"[yellow]⚠️  No canisters found for network: {effective_network}[/yellow]"
-                )
-                console.print("[dim]Available networks:[/dim]")
-                networks = set()
-                for canister_data in canister_ids.values():
-                    networks.update(canister_data.keys())
-                for net in sorted(networks):
-                    console.print(f"  - {net}")
-                raise typer.Exit(1)
-
-        # Create table
-        table = Table(title=f"Realm Canisters on {effective_network.upper()}")
-        table.add_column("Canister", style="cyan", no_wrap=True)
-        table.add_column("Canister ID", style="green")
-        table.add_column("URL", style="blue")
-
-        # Add rows for each canister
-        for canister_name, network_ids in sorted(canister_ids.items()):
-            if effective_network in network_ids:
-                canister_id = network_ids[effective_network]
-
-                # Determine if this is a backend or frontend canister
-                is_backend = "backend" in canister_name.lower()
-
-                # Construct URL based on network and canister type
-                if is_backend:
-                    # Backend canisters use Candid UI
-                    if effective_network == "local":
-                        # For local, use dynamically fetched Candid UI and port
-                        if candid_ui_id:
-                            url = f"http://127.0.0.1:{local_port}/?canisterId={candid_ui_id}&id={canister_id}"
-                        else:
-                            # Fallback if Candid UI not found
-                            url = f"http://127.0.0.1:{local_port}/?canisterId=<candid-ui>&id={canister_id}"
-                    else:
-                        # Every other network alias is mainnet
-                        url = f"https://{IC_CANDID_UI}.icp0.io/?id={canister_id}"
-                else:
-                    # Frontend canisters use direct URLs
-                    if effective_network == "local":
-                        # Use recommended format for local
-                        url = f"http://{canister_id}.localhost:{local_port}/"
-                    else:
-                        url = f"https://{canister_id}.icp0.io"
-
-                table.add_row(canister_name, canister_id, url)
-
-        console.print(table)
-
-        # Add helpful notes
-        console.print(
-            f"\n[dim]💡 Frontend canisters can be accessed directly via their URLs[/dim]"
+        backend_canister_id, realm_name = resolve_realm_ref_to_canister_id(
+            realm_ref, effective_network
         )
-        console.print(
-            f"[dim]💡 Use 'realms realm call <realm> <operation>' to call realm operations[/dim]"
-        )
+        console.print(f"[dim]Realm: {realm_name}[/dim]")
+        console.print(f"[dim]Backend Canister: {backend_canister_id}[/dim]")
+        console.print(f"[dim]Network: {effective_network}[/dim]\n")
 
-    except Exception as e:
-        console.print(f"[red]❌ Error reading canister IDs: {e}[/red]")
+        # For remote realms, show info from the registry
+        _show_remote_realm_status(backend_canister_id, realm_name, effective_network)
+    except ValueError as e:
+        console.print(f"[red]❌ {e}[/red]")
         raise typer.Exit(1)
 
 
@@ -2346,7 +1897,7 @@ def _show_remote_realm_status(backend_canister_id: str, realm_name: str, network
 
 
 # Create db subcommand group
-db_app = typer.Typer(name="db", help="Database exploration and querying", invoke_without_command=True)
+db_app = typer.Typer(pretty_exceptions_show_locals=False, name="db", help="Database exploration and querying", invoke_without_command=True)
 app.add_typer(db_app, name="db", rich_help_panel="Development")
 
 
@@ -2473,7 +2024,7 @@ def db_export(
         None, "--entity-types", help="Comma-separated list of entity types to export (default: all)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="Path to identity PEM file or identity name for dfx"
+        None, "--identity", help="Path to identity PEM file or icp identity name"
     ),
     include_codexes: bool = typer.Option(
         True, "--include-codexes/--no-codexes", help="Include codexes in export (default: True)"
@@ -2486,8 +2037,9 @@ def db_export(
 
 
 local_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="local",
-    help="A realm on this machine (icp-cli + PocketIC, release canisters, no Casals/dfx)",
+    help="A realm on this machine (icp-cli + PocketIC, release canisters, no Casals)",
 )
 app.add_typer(local_app, name="local", rich_help_panel="Development")
 app.add_typer(legislation_app, name="legislation", rich_help_panel="Development")
@@ -2499,16 +2051,45 @@ def local_start(
     version: str = typer.Option(
         "", "--version", help="Realms release tag (default: the one matching this CLI; or 'latest')"
     ),
+    codex: str = typer.Option(
+        "", "--codex", help="Launch the realm with this codex: one of the release (agora, dominion, ...) or a folder"
+    ),
     fresh: bool = typer.Option(False, "--fresh", help="Stop and wipe an existing local realm first"),
     core_ui: bool = typer.Option(
         True, "--core-ui/--no-core-ui", help="Build the core extensions' UI bundles (npm, cached)"
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Install missing tools without asking"),
+    local_no_approval: bool = typer.Option(
+        False, "--local-no-approval",
+        help="Turn marketplace approval off on this local realm, so it installs any code its registry holds. "
+             "Without it, approval stays on and the realm pins the packages this tool publishes.",
+    ),
+    founder: Optional[str] = typer.Option(
+        None, "--founder",
+        help="The principal the realm's install names as founder (default: the local identity), such as a test "
+             "login of the test variant (?ti=0), so that a browser walks the setup wizard. The local identity stays "
+             "the controller.",
+    ),
 ) -> None:
-    """Start the local network and deploy a realm (in setup), a file registry and core extensions."""
-    from .commands.local import start_command
+    """Start the local network and deploy a realm (in setup), a file registry and core extensions.
 
-    start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui)
+    With --codex the realm is ready to use: the codex and the extensions it needs are published, the realm launches
+    with it, and an address and an invitation code are printed.
+
+    Example: realms local start --codex agora
+    """
+    from .commands.local import codex_packages, launch_codex, release_tag, start_command
+
+    if codex and not core_ui:
+        raise typer.BadParameter("--codex needs the pages of the extensions: leave out --no-core-ui")
+    packages = []
+    if codex:
+        version = release_tag(version, fresh)
+        packages = codex_packages(codex, version)
+    state = start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui,
+                          local_no_approval=local_no_approval, founder=founder)
+    if codex:
+        launch_codex(state, packages)
 
 
 @local_app.command("publish")
@@ -2529,13 +2110,24 @@ def local_setup(
     codex: str = typer.Option(..., "--codex", help="Codex package id (published to the local registry)"),
     codex_version: Optional[str] = typer.Option(None, "--codex-version", help="Default: latest"),
     token_canister: str = typer.Option(
-        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister", help="Treasury ledger (default: local ICP ledger)"
+        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister",
+        help="Treasury ledger (default: the local ICP ledger, local.LOCAL_ICP_LEDGER)"
     ),
 ) -> None:
     """Run founder setup: install the codex (and its extensions), set the token, launch."""
     from .commands.local import setup_command
 
     setup_command(codex=codex, codex_version=codex_version, token_canister=token_canister)
+
+
+@local_app.command("invite")
+def local_invite(
+    profile: str = typer.Option("admin", "--profile", help="What who joins with it is: admin, member, ..."),
+) -> None:
+    """Make an invitation code to join the local realm in the browser, and show its address."""
+    from .commands.local import invite_command
+
+    invite_command(profile)
 
 
 @local_app.command("add-admin")
@@ -2582,7 +2174,7 @@ def local_stop() -> None:
 
 
 # Create network subcommand group
-network_app = typer.Typer(name="network", help="Network context management")
+network_app = typer.Typer(pretty_exceptions_show_locals=False, name="network", help="Network context management")
 app.add_typer(network_app, name="network", rich_help_panel="Utility")
 
 
@@ -2636,59 +2228,6 @@ def network_unset() -> None:
         console.print("[yellow]Already using default network: local[/yellow]")
 
 
-@app.command("clean", rich_help_panel="Utility")
-def clean(
-    yes: bool = typer.Option(
-        False, "--yes", "-y", help="Skip confirmation prompt"
-    ),
-) -> None:
-    """Clean up dfx state and .realms directory.
-    
-    Runs scripts/clean_dfx.sh and removes the .realms directory.
-    """
-    import shutil
-    import subprocess
-    from pathlib import Path
-    
-    if not yes:
-        confirm = typer.confirm(
-            "⚠️  This will stop dfx, clean dfx state, and remove .realms directory. Continue?"
-        )
-        if not confirm:
-            console.print("[yellow]Aborted.[/yellow]")
-            raise typer.Exit(0)
-    
-    console.print("[bold blue]🧹 Cleaning up...[/bold blue]\n")
-    
-    # Run scripts/clean_dfx.sh
-    scripts_dir = Path("scripts")
-    clean_script = scripts_dir / "clean_dfx.sh"
-    
-    if clean_script.exists():
-        console.print("Running scripts/clean_dfx.sh...")
-        result = subprocess.run(
-            ["bash", str(clean_script)],
-            capture_output=False
-        )
-        if result.returncode == 0:
-            console.print("[green]✅ clean_dfx.sh completed[/green]")
-        else:
-            console.print(f"[yellow]⚠️  clean_dfx.sh exited with code {result.returncode}[/yellow]")
-    else:
-        console.print(f"[yellow]⚠️  {clean_script} not found, skipping[/yellow]")
-    
-    # Remove .realms directory
-    realms_dir = Path(".realms")
-    if realms_dir.exists():
-        console.print("Removing .realms directory...")
-        shutil.rmtree(realms_dir)
-        console.print("[green]✅ .realms directory removed[/green]")
-    else:
-        console.print("[dim].realms directory does not exist[/dim]")
-    
-    console.print("\n[green]🎉 Cleanup complete![/green]")
-
-
 @app.command("version", hidden=True)
 def version() -> None:
     """Show version information."""
@@ -2736,8 +2275,8 @@ def main(
     🏛️ Build and deploy digital government platforms on the Internet Computer.
 
     Quick start:
-    1. realms realm create --random --deploy
-    2. realms status
+    1. realms local start
+    2. realms local status
     """
     if version_flag:
         version()

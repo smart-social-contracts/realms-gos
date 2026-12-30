@@ -18,7 +18,7 @@
  *     npx playwright test
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 test.describe('marketplace_frontend smoke', () => {
   test('home door has no env/version chips and keeps the catalog', async ({ page }) => {
@@ -46,27 +46,38 @@ test.describe('marketplace_frontend smoke', () => {
     await expect(page.getByRole('link', { name: /^About$/ })).toHaveCount(0);
     await expect(page.locator('section.trust')).toHaveCount(0);
     await expect(page.getByText(/100%\s*on-chain/i)).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: /Enhance the experience/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Extensions/i })).toBeVisible();
   });
 
   test('about route recycles Realms GOS landing sections', async ({ page }) => {
     await page.goto('/about');
 
-    await expect(page.getByRole('heading', { name: 'The Governance Operating System' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'What is Realms?' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Core Principles' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'How It Works' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'For People' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'For Institutions' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Get Started' })).toBeVisible();
-    // The hero lost its CTA in 108c8a6d and its last demo link (AboutExplainer) in
-    // 4f603e71; the demo link now sits under Get Started.
-    await expect(page.getByRole('link', { name: /Try the Demo/i })).toBeVisible();
-    await expect(page.locator('.about-hero .cta.secondary, .about-hero .mark')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Request Invitation Code' })).toBeVisible();
+    for (const name of ['What is a Governance Operating System?', 'Our world is a computer. It has been hacked.', 'How the system gets hacked', 'In the era of AI', 'We can make it expensive', 'Cooperation that scales', 'Realms GOS: a GOS you can try today']) {
+      await expect(page.getByRole('heading', { name })).toBeVisible();
+    }
+    await expect(page.locator('.about-hero').getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', 'https://demo.gos.earth');
+    await expect(page.locator('.about-hero')).toContainText("We can't have safe AI without trustworthy institutions");
+    await expect(page.getByRole('link', { name: 'See the code on GitHub' })).toBeVisible();
+    await expect(page.locator('.about li')).toHaveCount(6 + 7);
+    await expect(page.locator('.about tbody tr')).toHaveText([/^A who acts/, /^B the action/, /^C who gets paid/, /^D who watches/, /^E the public/]);
+    for (const [i, name] of ['world-hacked', 'action-hacked', 'action-gos', 'world-gos'].entries()) {
+      const drawing = page.locator('.about .picture img').nth(i);
+      await drawing.scrollIntoViewIfNeeded();
+      await expect(drawing).toHaveAttribute('src', `/images/${name}.svg`);
+      await expect.poll(() => drawing.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    for (const name of ['globe', 'codex', 'budget']) {
+      const screen = page.locator(`.about img[src="/images/demo-${name}.webp"]`);
+      await screen.scrollIntoViewIfNeeded();
+      await expect.poll(() => screen.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    await expect(page.getByText(/passport/i)).toHaveCount(0);
     await expect(page.getByText(/test environment/i)).toHaveCount(0);
     await expect(page.getByText(/realms gos main/i)).toHaveCount(0);
+    const videos = page.locator('.about-hero #videos').getByRole('link');
+    await expect(videos).toHaveCount(2);
+    await expect(videos.first()).toHaveAttribute('href', 'https://youtu.be/BvizDBM0YgM');
+    await expect(videos.last()).toHaveAttribute('href', 'https://youtu.be/UyoItP863SY');
     await expect(page.locator('iframe')).toHaveCount(0);
   });
 
@@ -77,7 +88,6 @@ test.describe('marketplace_frontend smoke', () => {
     await catalog.scrollIntoViewIfNeeded();
     await expect(page.getByRole('link', { name: /Realms Marketplace/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /^About$/ })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: /Enhance the experience/i })).toBeVisible();
 
     await expect(page.getByRole('tab', { name: /Extensions/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Codices/i })).toBeVisible();
@@ -108,18 +118,17 @@ test.describe('marketplace_frontend smoke', () => {
     await page.route('**/canister_ids.js', (route) =>
       route.fulfill({
         contentType: 'application/javascript',
-        body: 'globalThis.__CANISTER_IDS = {"forum_url": "https://forum.realmsgos.org"};',
+        body: 'globalThis.__CANISTER_IDS = {"gos_environment": "staging", "forum_url": "https://forum.staging.realmsgos.org"};',
       })
     );
     await page.goto('/about');
-    await expect(nav.getByRole('link', { name: 'Forum' })).toHaveAttribute('href', 'https://forum.realmsgos.org');
+    await expect(nav.getByRole('link', { name: 'Forum' })).toHaveAttribute('href', 'https://forum.staging.realmsgos.org');
 
-    // The landing page has its own buttons over the hero; the forum is one of them.
+    await page.setViewportSize({ width: 375, height: 740 });
     await page.goto('/');
-    await expect(page.locator('.hero-chrome').getByRole('link', { name: 'Forum' })).toHaveAttribute(
-      'href',
-      'https://forum.realmsgos.org'
-    );
+    const button = page.locator('.hero-chrome').getByRole('link', { name: 'Forum' });
+    await expect(button).toHaveAttribute('href', 'https://forum.staging.realmsgos.org');
+    await button.click({ trial: true });
   });
 
   test('extensions page renders search input, sort dropdown, and verified-only filter', async ({ page }) => {
@@ -183,6 +192,12 @@ test.describe('marketplace_frontend smoke', () => {
     await expect(page.getByText(/Sign in required/i)).toBeVisible();
   });
 
+  test('the Developer Terms have a page, which holds no text of its own', async ({ page }) => {
+    await page.goto('/developer-terms');
+    await expect(page.getByRole('heading', { level: 1, name: 'Developer Terms' })).toBeVisible();
+    await expect(page.locator('article').getByText(/not been published here yet|could not be loaded/)).toBeVisible();
+  });
+
   test('extension detail renders Overview/Files tabs (when listing exists)', async ({ page }) => {
     // Browse extensions and follow the first card if any exist; otherwise
     // skip — this makes the test backend-aware without hard-coding ids.
@@ -198,5 +213,95 @@ test.describe('marketplace_frontend smoke', () => {
     await expect(page.getByRole('tab', { name: /^Files/ })).toBeVisible();
     await page.getByRole('tab', { name: /^Files/ }).click();
     await expect(page.getByRole('tab', { name: /^Files/ })).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+test.describe('signing in, on the dev server for its test sign-in', () => {
+  test.use({ baseURL: 'http://localhost:4174', contextOptions: { reducedMotion: 'reduce' } });
+  test.describe.configure({ timeout: 60_000 });
+  const slowly = expect.configure({ timeout: 20_000 });
+
+  const topbar = (page: Page) => page.locator('.topbar');
+  const landing = (page: Page) => page.locator('.hero-chrome');
+  const path = (page: Page) => new URL(page.url()).pathname;
+  const pressUnderTestBanner = (where: Locator, name: string) => where.getByRole('button', { name }).dispatchEvent('click');
+  const signOut = (page: Page) => pressUnderTestBanner(topbar(page), 'Sign out');
+  const signInAtTheBar = async (page: Page) => {
+    await pressUnderTestBanner(topbar(page), 'Sign in');
+    await slowly(topbar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await page.waitForTimeout(500);
+  };
+
+  test('signing in while browsing stays on the page, and the account button opens Developer', async ({ page }) => {
+    await page.goto('/extensions?testmode=1&ii_bypass=1');
+    await signOut(page);
+    await signInAtTheBar(page);
+    expect(path(page)).toBe('/extensions');
+    await topbar(page).locator('.who').click();
+    await slowly(page.getByRole('heading', { name: 'Developer', exact: true })).toBeVisible();
+  });
+
+  test('signing in at the top of the landing page opens Developer, and in its catalog it does not', async ({ page }) => {
+    await page.goto('/?testmode=1&ii_bypass=1');
+    await slowly(landing(page).getByRole('link', { name: 'Developer' })).toHaveAttribute('href', '/developer');
+    expect(path(page)).toBe('/');
+
+    await page.mouse.wheel(0, 900);
+    await slowly(topbar(page)).toHaveClass(/revealed/);
+    await signOut(page);
+    await signInAtTheBar(page);
+    expect(path(page)).toBe('/');
+
+    await signOut(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await slowly(landing(page)).not.toHaveClass(/hidden/);
+    await pressUnderTestBanner(landing(page), 'Sign in');
+    await slowly(page.getByRole('heading', { name: 'Developer', exact: true })).toBeVisible();
+    expect(path(page)).toBe('/developer');
+
+    await page.goBack();
+    await slowly(landing(page).getByRole('link', { name: 'Developer' })).toBeVisible();
+    expect(path(page)).toBe('/');
+  });
+
+  test('a sign-in that ends after leaving the landing page does not move you', async ({ page }) => {
+    let finishSignIn = () => {};
+    const held = new Promise<void>((resolve) => (finishSignIn = resolve));
+    await page.route('**/@icp-sdk_core_identity.js*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/?testmode=1&ii_bypass=1');
+    await pressUnderTestBanner(landing(page), 'Sign in');
+    await landing(page).getByRole('link', { name: 'What is this?' }).dispatchEvent('click');
+    await page.waitForURL('**/about');
+    await slowly(topbar(page).locator('.who')).toHaveCount(0);
+    finishSignIn();
+    await slowly(topbar(page).locator('.who')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(path(page)).toBe('/about');
+  });
+
+  test('while signing in a second click does nothing, and a cancelled sign-in stays on the landing page', async ({ page, context }) => {
+    const answersHandshake = `<script>asked = 0; onmessage = ({ data, source }) => data.method === 'icrc29_status' ?
+      source.postMessage({ jsonrpc: '2.0', id: data.id, result: 'ready' }, '*') : asked++</script>`;
+    await context.route('https://id.ai/**', (route) => route.fulfill({ contentType: 'text/html', body: answersHandshake }));
+    await page.goto('/');
+    const opened = page.waitForEvent('popup');
+    const cancelled = page.waitForEvent('console', (m) => m.text().startsWith('II login failed'));
+    await landing(page).getByRole('button', { name: 'Sign in' }).click();
+    const popup = await opened;
+    for (const where of [landing(page), topbar(page)]) {
+      const icon = where.getByRole('button', { name: 'Signing in…', includeHidden: true });
+      await expect(icon).toHaveAttribute('aria-busy', 'true');
+      await icon.dispatchEvent('click');
+    }
+    await popup.waitForTimeout(1500);
+    expect(await popup.evaluate('asked')).toBe(1);
+    await popup.close();
+    await cancelled;
+    await page.waitForTimeout(500);
+    expect(path(page)).toBe('/');
+    await expect(landing(page).getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 });

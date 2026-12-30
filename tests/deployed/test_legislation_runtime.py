@@ -494,7 +494,8 @@ def test_d2_hook_effects_refuses_every_caller_but_the_realm_itself(town, people)
 
     founder = people["founder"]
     before = titles(town, founder)
-    effects = json.dumps([["notification_send", {"recipient": "User:" + founder, "topic": "x", "title": "smuggled", "body": ""}]])
+    effects = json.dumps([["notification_send", {"recipient": "User:" + founder, "topic": "x", "title": "smuggled",
+                                                 "body": ""}, False, ""]])
     for who in (Principal.from_str(founder), Principal.from_str(people["ctl"]), Principal.anonymous()):
         town.pic.set_sender(who)
         with pytest.raises(Exception, match="only the realm applies the effects of its hooks"):
@@ -705,7 +706,7 @@ def agora(wasm_of, people):
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
     ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     ok(realm, "token_register", ctl, symbol="DOM", ledger=people["installer"], decimals=8, fee=10_000)
     ok(realm, "realm_join", alice)
     for owner, x in ((founder, 0), (alice, 1)):
@@ -726,8 +727,8 @@ def test_m_compute_tax_assess_gives_the_ibi_with_ggg_s_rounding_and_the_bonus(ag
 
     def items(who):
         [invoice] = ok(agora, "my_invoices", who, query=True)["invoices"]
-        assert sum(i["amount"] for i in invoice["items"]) == invoice["amount"]
-        return [(i["concept"], i["amount"]) for i in invoice["items"]]
+        assert sum(int(i["amount"]) for i in invoice["items"]) == int(invoice["amount"])
+        return [(i["concept"], int(i["amount"])) for i in invoice["items"]]  # Money: GGG's JSON writes digits
 
     # 2.345 is a half: 2.35, where banker's rounding would give 2.34. The bonus is 60 % of that: 1.41.
     assert items(alice) == [("ibi_urban", 235 * 10**6)]

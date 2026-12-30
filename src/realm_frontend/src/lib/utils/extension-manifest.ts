@@ -1,4 +1,5 @@
 import { read, must } from '$lib/realm';
+import { httpsOnly } from '$lib/outside-links';
 import {
 	getExtensionManifest as getPublishedManifest,
 	getFileRegistryCanisterIds
@@ -19,11 +20,17 @@ export interface ExtensionManifestInfo {
 	entry_access?: { functions?: Record<string, string> };
 	/** The realm operations the installed extension may call. */
 	operations?: string[];
+	/** The package digest of the install, from the realm's row (none for one installed before the realm kept it). */
+	digest?: string;
 	[key: string]: unknown;
 }
 
-let cache: Record<string, ExtensionManifestInfo> | null = null;
-let loadPromise: Promise<Record<string, ExtensionManifestInfo>> | null = null;
+/** An installed extension as the realm's extension_list gives it. */
+type InstalledExtension = Record<string, any>;
+
+let cache: Record<string, InstalledExtension> | null = null;
+let loadPromise: Promise<Record<string, InstalledExtension>> | null = null;
+const published = new Map<string, Promise<ExtensionManifestInfo>>();
 
 export const MANIFEST_FETCH_RETRY_DELAYS_MS = [1000, 3000] as const;
 
@@ -40,7 +47,15 @@ export function extensionRepoUrl(extensionId: string): string {
 	return `${EXTENSIONS_REPO_PREFIX}${extensionId}`;
 }
 
+/** Where the extension's code and documentation are: an https address only, whatever the manifest names. */
 export function resolveExtensionRepoUrl(
+	manifest: ExtensionManifestInfo | null,
+	extensionId?: string,
+): string | null {
+	return httpsOnly(namedRepoUrl(manifest, extensionId));
+}
+
+function namedRepoUrl(
 	manifest: ExtensionManifestInfo | null,
 	extensionId?: string,
 ): string | null {
@@ -73,42 +88,62 @@ export function parseExtensionIdFromPath(pathname: string): string | null {
 	return match?.[1] ?? null;
 }
 
-/**
- * Every installed extension: its row in the realm (version, menu settings, access) over the
- * manifest.json it was published with, which the realm does not return (runtime, sdk_version,
- * capabilities, description…). That manifest comes from this build's file registry, when it has one.
- */
-async function fetchExtensionManifestsOnce(): Promise<Record<string, ExtensionManifestInfo>> {
-	const rows: Record<string, any>[] = [];
+async function fetchInstalledExtensionsOnce(): Promise<Record<string, InstalledExtension>> {
+	const rows: InstalledExtension[] = [];
 	let from: number | null = 1;
 	while (from) {
 		const page = await must(read('extension_list', { from, count: 100 }));
 		rows.push(...page.extensions);
 		from = page.next;
 	}
-	const [registry] = getFileRegistryCanisterIds();
-	const manifests = await Promise.all(
-		rows.map(async (e): Promise<[string, ExtensionManifestInfo]> => {
-			const published = registry ? await getPublishedManifest(registry, e.id, e.version) : null;
-			return [
-				e.id,
-				{
-					name: e.id,
-					...published,
-					...e.manifest,
-					...e.sidebar,
-					id: e.id,
-					version: e.version,
-					operations: e.operations ?? [],
-					profiles: e.access?.profiles ?? []
-				}
-			];
-		})
-	);
-	return Object.fromEntries(manifests);
+	return Object.fromEntries(rows.map((e) => [e.id, e]));
 }
 
-export async function fetchExtensionManifests(): Promise<Record<string, ExtensionManifestInfo>> {
+/**
+ * What the page takes from the realm's row only: how the extension opens, what it may ask of the page, and who may
+ * call its entry points. The manifest the registry serves now can be uploaded again by its publisher; the row holds
+ * the manifest the realm installed (api/extensions.py HOST).
+ */
+const FROM_THE_ROW = ['runtime', 'capabilities', 'entry_access'] as const;
+
+/**
+ * An installed extension: its row in the realm (version, menu settings, access, the installed manifest's ``runtime``,
+ * ``capabilities`` and ``entry_access``) over the manifest.json it was published with, for what the row does not
+ * return (author, repository, doc_url…). Of the published manifest, the keys FROM_THE_ROW are never taken.
+ */
+export function installedManifest(
+	row: InstalledExtension,
+	published: Record<string, unknown> | null | undefined
+): ExtensionManifestInfo {
+	const extras = Object.fromEntries(
+		Object.entries(published ?? {}).filter(([key]) => !(FROM_THE_ROW as readonly string[]).includes(key))
+	);
+	return {
+		name: row.id,
+		...extras,
+		...row.manifest,
+		...row.sidebar,
+		id: row.id,
+		version: row.version,
+		digest: row.digest,
+		operations: row.operations ?? [],
+		profiles: row.access?.profiles ?? []
+	};
+}
+
+/**
+ * The installed extension with the manifest it was published with, from this build's file registry, when it has one
+ * (``installedManifest``). Only the extension asked for is fetched: the registry takes over a second for a file that
+ * is not cached, and a page must not wait for the slowest of all the others.
+ */
+async function withPublishedManifest(e: InstalledExtension): Promise<ExtensionManifestInfo> {
+	const [registry] = getFileRegistryCanisterIds();
+	const manifest = registry ? await getPublishedManifest(registry, e.id, e.version) : null;
+	return installedManifest(e, manifest);
+}
+
+/** Every installed extension, by id; empty when the realm cannot be read. */
+export async function fetchInstalledExtensions(): Promise<Record<string, InstalledExtension>> {
 	if (cache) return cache;
 	if (loadPromise) return loadPromise;
 
@@ -118,8 +153,8 @@ export async function fetchExtensionManifests(): Promise<Record<string, Extensio
 
 		for (let attempt = 0; attempt < maxAttempts; attempt++) {
 			try {
-				const manifests = await fetchExtensionManifestsOnce();
-				cache = manifests;
+				const extensions = await fetchInstalledExtensionsOnce();
+				cache = extensions;
 				return cache;
 			} catch (e) {
 				lastError = e;
@@ -145,8 +180,10 @@ export async function fetchExtensionManifests(): Promise<Record<string, Extensio
 export async function getExtensionManifest(
 	extId: string,
 ): Promise<ExtensionManifestInfo | null> {
-	const manifests = await fetchExtensionManifests();
-	return manifests[extId] ?? null;
+	const extension = (await fetchInstalledExtensions())[extId];
+	if (!extension) return null;
+	if (!published.has(extId)) published.set(extId, withPublishedManifest(extension));
+	return published.get(extId)!;
 }
 
 export async function getExtensionManifestWithRetry(
@@ -178,13 +215,14 @@ export async function getInstalledExtensionVersion(
 	{ fresh = false }: { fresh?: boolean } = {},
 ): Promise<string | undefined> {
 	if (fresh) clearExtensionManifestCache();
-	const version = (await fetchExtensionManifests())[extId]?.version;
+	const version = (await fetchInstalledExtensions())[extId]?.version;
 	if (version || fresh) return version;
 	clearExtensionManifestCache();
-	return (await fetchExtensionManifests())[extId]?.version;
+	return (await fetchInstalledExtensions())[extId]?.version;
 }
 
 export function clearExtensionManifestCache(): void {
 	cache = null;
 	loadPromise = null;
+	published.clear();
 }

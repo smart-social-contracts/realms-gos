@@ -39,5 +39,3 @@ export const TEST_MODE_USER_SELF_REGISTRATION = false;
 export const TEST_MODE_DEMO_DATA = false;
 export const TEST_MODE_SKIP_TERMS = false;
 export const TEST_MODE_SKIP_PASSPORT_ZKPROOF = false;
-
-export const DEV_PORT = 8000;

@@ -32,7 +32,7 @@ def test_a_tender_names_its_lots():
     assert [(lot["id"], lot["status"]) for lot in Tender[t].lots] == [("1", "open"), ("2", "open"), ("3", "open")]
     assert Tender[tender()["tender"]].lots == []
     shown = ok("tender_get", "alice", tender=t)["tender"]["lots"]
-    assert [(lot["id"], lot["title"], lot["estimated_value"]) for lot in shown] == [("1", "Bike lanes", 40_000),
+    assert [(lot["id"], lot["title"], lot["estimated_value"]) for lot in shown] == [("1", "Bike lanes", "40000"),
                                                                                  ("2", "Bike racks", None),
                                                                                  ("3", "Signs", None)]
 
@@ -40,7 +40,7 @@ def test_a_tender_names_its_lots():
 @pytest.mark.parametrize("lots, why", [
     ([{"id": "1", "title": "a"}, {"id": "1", "title": "b"}], "named once"),
     ([{"id": "", "title": "a"}], "an id, a title"),
-    ([{"id": "1", "title": "a", "estimated_value": "lots"}], "whole estimated_value"),
+    ([{"id": "1", "title": "a", "estimated_value": "lots"}], "money is a whole number"),
     ([{"id": str(i), "title": "t"} for i in range(65)], "at most 64"),
 ])
 def test_lots_out_of_bounds_are_refused_and_leave_no_tender(lots, why):

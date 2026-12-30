@@ -4,54 +4,50 @@
   "name": "__CODEX_NAME__",
   "description": "__CODEX_DESCRIPTION__",
   "kind": "codex",
-  "codex_api_version": 1,
-  "dependencies": [],
+  "codex_api_version": 2,
+  "hooks": [
+    "init",
+    "on_user_register"
+  ],
+  "capabilities": [
+    "realm_configure",
+    "notification_send"
+  ],
   "show_in_sidebar": false,
+  "dependencies": [],
   "onboarding": {
     "territory_mode": "greenfield",
     "registration": {
-      "open_registration": true,
-      "admin_requires_invite": true,
-      "member_requires_invite": false,
-      "default_profile": "member"
+      "open_registration": true
     },
     "identity_requirements": []
   },
   "lifecycle": {
-    "critical_mass": 10,
-    "beta_proving_days": 30,
-    "transitions": {
-      "alpha_to_beta": {
-        "mode": "checklist"
-      },
-      "beta_to_production": {
-        "mode": "admin_approval"
-      }
-    }
+    "critical_mass": 10
   },
   "fees": {
     "registration": 0,
-    "monthly_membership": 0,
-    "proposal_submission": 0
+    "monthly_membership": 0
   },
   "governance": {
     "voting_window_days": 7,
-    "quorum": 20000000,
-    "threshold": 50000000,
-    "proposal_types": [
-      "codex_change"
-    ]
+    "quorum_percent": 20,
+    "approval_threshold": 0.5
   },
   "membership": {
-    "activation_requires": [
-      "registered"
-    ],
     "invoice_validity_days": 30
   },
-  "entry_access": {
-    "default": "realm.admin",
-    "functions": {
-      "get_config": "realm.data_view"
-    }
+  "seed": {
+    "departments": [
+      {
+        "name": "Administration",
+        "policy": {
+          "m": 2,
+          "n": 2,
+          "threshold_of": "cast",
+          "quorum": 20000000
+        }
+      }
+    ]
   }
 }

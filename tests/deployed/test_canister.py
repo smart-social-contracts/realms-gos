@@ -21,26 +21,30 @@ def refused(realm, op, who, query=False, **args):
 def test_story(realm, people):
     ctl, founder, alice, bob, claude = (people[k] for k in ("ctl", "founder", "alice", "bob", "claude-conn"))
     assert ok(realm, "status", None, query=True)["status"] == "setup"
-    assert "sign in" in refused(realm, "proposal_list", None, query=True)
+    assert ok(realm, "proposal_list", None, query=True)["proposals"] == []  # proposals are public reads (GGG)
 
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=False)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8)
-    ok(realm, "token_register", ctl, symbol="DOM", ledger="ryjl3-tyaaa-aaaaa-aaaba-cai", decimals=8)
-    dominion = CODICES / "dominion"
-    out = ok(realm, "codex_install", founder, manifest=json.loads((dominion / "manifest.json").read_text()),
-             source=(dominion / "backend" / "hooks.py").read_text())
-    assert out["codex"].startswith("dominion@")
-    ok(realm, "setup_launch", founder)
+    ok(realm, "setup_step", founder, step="tokens", accounting_currency="DEMO", accounting_currency_decimals=8)
+    ok(realm, "token_register", ctl, symbol="DEMO", ledger="ryjl3-tyaaa-aaaaa-aaaba-cai", decimals=8)
+    agora = CODICES / "agora"
+    out = ok(realm, "codex_install", founder, manifest=json.loads((agora / "manifest.json").read_text()),
+             source=(agora / "backend" / "hooks.py").read_text())
+    assert out["codex"].startswith("agora@")
+    # A proposal closes as soon as its outcome is certain. Set in setup: from the launch the whole realm votes on it.
+    ok(realm, "governance_update", ctl, voting_window=0)
+    realm.launch(founder)
     assert ok(realm, "realm_info", None, query=True)["realm"]["status"] == "alpha"
 
     code = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
+    other = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
+    assert len(code) == len(other) == len("XXXX-XXXX-XXXX-XXXX") and code != other  # drawn by raw_rand (core.randomness)
     assert "invite" in refused(realm, "realm_join", bob)
     ok(realm, "realm_join", alice, code=code)
     ok(realm, "realm_join", bob, code=code)
-    invoices = ok(realm, "my_invoices", alice, query=True)["invoices"]
-    assert invoices and invoices[0]["reason"] == "registration" and invoices[0]["symbol"] == "DOM", invoices
+    notices = ok(realm, "notification_list", alice, query=True)["notifications"]
+    assert [n["title"] for n in notices] == ["Welcome to Agora"], notices  # by the codex, which bills nobody yet
     status = ok(realm, "codex_status", ctl, query=True)
     assert status["healthy"], status["problem"]
 
@@ -74,8 +78,6 @@ def test_story(realm, people):
     # A delegate's governed call is filed as a proposal that carries its grant, and is checked against it when it
     # runs. The only such call is a fund transfer, which needs a funded fund, so Alice files the proposal herself and
     # the controller records on it what a delegate's filing records.
-    ok(realm, "governance_update", ctl, voting_window=0)
-
     def filed_under(grant, title):
         action = {"op": "profile_update", "args": {"nickname": "Ali"}}
         q = ok(realm, "proposal_create", alice, title=title, action=action)["proposal"]

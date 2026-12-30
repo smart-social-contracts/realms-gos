@@ -14,7 +14,7 @@
 // member and the officer are billed; an outsider never joined. What a step did is read back from the realm (its
 // rows, the treasury, the ledger), not from a page's text.
 import { expect, test, type Page } from '@playwright/test';
-import { Ed25519KeyIdentity } from '@dfinity/identity';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { extensionVersion, openExtension } from './fixtures/extension';
 import { balanceOf, mint, transfer } from './fixtures/ledger';
 import { done, leavesUnchanged, refused, row, rows } from './fixtures/ops';
@@ -45,8 +45,8 @@ const officer = person(51);
 const outsider = person(52);
 
 const SYMBOL = 'E2E';
-// A seat of the Economy department, which only the syntropia codex seeds.
-const SEAT = 'economy.finance_officer';
+// A seat of the Economy department, which only the agora codex makes.
+const SEAT = 'economy.tax_officer';
 const LEDGER_FEE = 10_000n;
 // What each tax of the policy asks, in the token's smallest unit.
 const RESIDENCE = 1_000_000;
@@ -117,11 +117,12 @@ async function invoiceOf(payer: Ed25519KeyIdentity, tax: string): Promise<Invoic
 	return row<Invoice>(realm, 'Invoice', declaration!.invoice);
 }
 
-/** What the realm's treasury holds of the token, in the fund the paid invoices are booked to. */
+/** What the realm's treasury holds of the token, in the fund the paid invoices are booked to. `read` writes money
+ * as GGG's JSON does, a string of digits. */
 async function treasuryBalance(): Promise<number> {
 	const view = await readOp(realm, 'treasury_view', {}, founder());
 	const fund = (view.config as { source_fund?: string }).source_fund ?? 'ROOT';
-	return (view.funds as Record<string, Record<string, number>>)[fund]?.[SYMBOL] ?? 0;
+	return Number((view.funds as Record<string, Record<string, string>>)[fund]?.[SYMBOL] ?? '0');
 }
 
 /** Where `invoice` is paid into. */
@@ -139,7 +140,7 @@ test.describe.configure({ mode: 'serial' });
 let policy: string;
 
 test('the finance officer is seated', async () => {
-	await done(realm, 'realm_join', {}, officer);
+	await done(realm, 'realm_join', { code: realm.invite_code }, officer);
 	await done(realm, 'role_assign', { user: principal(officer), profile: SEAT }, founder());
 	const users = await rows<{ id: string; profiles: string[] }>(realm, 'User');
 	expect(users.find((u) => u.id === principal(officer))?.profiles).toContain(SEAT);

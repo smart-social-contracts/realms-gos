@@ -25,7 +25,6 @@
     "typeCheckingMode": "basic",
     "useLibraryCodeForTypes": true,
     "autoSearchPaths": true,
-    "stubPath": "./typings",
     "reportMissingImports": "warning",
     "reportMissingTypeStubs": "none",
     "reportImportCycles": "none",

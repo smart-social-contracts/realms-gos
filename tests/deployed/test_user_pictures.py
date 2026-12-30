@@ -35,7 +35,7 @@ def realm(wasm_of, people):
     founder = people["founder"]
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     for member in ("alice", "bob"):
         ok(realm, "realm_join", people[member])
     return realm

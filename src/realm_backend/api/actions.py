@@ -28,7 +28,7 @@ def action_get(c, args):
     """The pending action ``action``, to its grantor or to the delegate that prepared it: a delegate acting for the grantor
     reads only the actions it prepared. Returns ``action`` as a card, or null for anyone else and for an id that does not
     exist. A waiting action whose time or grant has run out reads expired or void."""
-    a = PendingAction[str(args["action"])]
+    a = PendingAction["id", str(args["action"])]
     return {"action": pending.card(c, pending.settled(a)) if a and pending.reads(c, a) else None}
 
 

@@ -27,6 +27,8 @@ OWN = {
     "realm_numbers": ("none", None, None, None),
     "user_picture": ("direct", "office", None, None),  # a member's picture, which their card names: as user_get is
     "host_registry": ("none", None, None, None),
+    "host_join_screen": ("none", None, None, None),
+    "join_screen": ("none", None, None, None),
     "budget_view": ("direct", "see", None, None),
     "contract_list": ("direct", "see", None, None),
     "tax_policy_view": ("direct", "see", None, None),
@@ -55,6 +57,9 @@ OWN = {
     "codex_check_now": ("direct", "admin", None, None),
     "extension_install": ("direct", "setup", "admin", None),
     "extension_uninstall": ("direct", "setup", "admin", None),
+    # What a member reads of an install before and after the vote: as codex_status, which shows a codex's job.
+    "package_seal": ("direct", "see", None, None),
+    "install_job": ("direct", "see", None, None),
     "extension_set_access": ("direct", "setup", "admin", None),
     "sidebar_configure": ("direct", "setup", "admin", None),
     "realm_configure_infrastructure": ("direct", "setup", "admin", "in_setup"),
@@ -73,6 +78,18 @@ OWN = {
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
     "quarter_invite_redeem": ("none", None, None, None),
+    # A quarter's canister keeps the capital's directory of homes (api.quarters): no member's act.
+    "quarter_home": ("none", None, None, None),
+    # Who is a member of more than one quarter, for the realm's people to settle: read as user_list is.
+    "home_conflicts": ("direct", "office", None, None),
+    # Ending one's own move that has had no answer (api.quarters): the member's own, as the move they confirmed.
+    # Looking on the ledger again for a sweep a quarter reported, and booking it once it is there: as sweep_resolve.
+    "sweep_confirm": ("direct", "money", None, None),
+    "move_cancel": ("member", None, None, None),
+    # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
+    # prepared would keep the person's census id in clear.
+    "identity_invite_create": ("none", None, None, None),
+    "census_record_get": ("none", None, None, None),
     "status": ("none", None, None, None),
     "token_catalog": ("none", None, None, None),
     "codex_releases_found": ("none", None, None, None),
@@ -80,16 +97,53 @@ OWN = {
     "version": ("none", None, None, None),
     "proposal_run_scheduled": ("none", None, None, None),
     "codex_switch_staged": ("none", None, None, None),
+    # A codex schedules a function of its own, and the realm's scheduler runs it (api.codex): no member's act.
+    "codex_task_schedule": ("none", None, None, None),
+    "codex_task_run": ("none", None, None, None),
+    "codex_remember": ("none", None, None, None),
+    "codex_facts": ("direct", "see", None, None),
+    "codex_update_rules": ("direct", "see", None, None),
+    "membership_vote_list": ("direct", "see", None, None),
+    "membership_vote_cast": ("none", None, None, None),
+    "profile_get": ("direct", "see", None, None),
+    "codex_setting_set": ("direct", "admin", None, None),
+    "realm_stage_set": ("direct", "admin", None, None),
+    "member_standing": ("direct", "office", None, None),
+    "invoice_due_list": ("direct", "office", None, None),
+    "invoice_surcharge": ("direct", "office", None, None),
+    "court_list": ("direct", "justice", None, None),
+    "dispute_list_mine": ("direct", "see", None, None),
     "db_convert_indexes": ("none", None, None, None),
+    # The installer's step that pins the realm's own folders on its frontend (api.setup): no member's act.
+    "frontend_pin": ("none", None, None, None),
+    # Member email (api.email). A member's address is theirs alone to give, prove, turn off or delete: no grant reaches
+    # it. The admins' mail and the senders' list are no delegate's either, and the Email senders' own operations are
+    # never anyone's but theirs (core.email_senders).
+    "email_status": ("member", None, None, None),
+    "email_set": ("member", None, None, None),
+    "email_verify": ("member", None, None, None),
+    "email_enable": ("member", None, None, None),
+    "email_delete": ("member", None, None, None),
+    "email_configure": ("none", None, None, None),
+    "email_test": ("none", None, None, None),
+    "email_invite_send": ("none", None, None, None),
+    "email_queue": ("none", None, None, None),
+    "email_done": ("none", None, None, None),
+    "email_sender_key": ("none", None, None, None),
+    # GGG 0.2's names of entitlement_list and entitlement_verify, kept for the extensions that still call them.
+    "license_list": ("none", None, None, None),
+    "license_verify": ("none", None, None, None),
 }
 
-# The operations that were delegable once phase 0 had closed its holes (GGG lists them, the model's "Power of
-# attorney"), less attribute_list: a grant of self.data_view was consented as "profile, notifications and invoices", and
-# attributes are personal data. A grant that names permissions covers exactly these, with the behaviour they had then,
-# however many operations later releases make delegable.
+# The operations that were delegable once phase 0 had closed its holes (GGG listed them until 0.3.0; docs/ggg/spec.md
+# keeps the list), less attribute_list: a grant of self.data_view was consented as "profile, notifications and
+# invoices", and attributes are personal data. A grant that names permissions covers exactly these, with the behaviour
+# they had then, however many operations later releases make delegable. GGG 0.3.1 renamed license_apply and
+# license_renew entitlement_apply and entitlement_renew: the same acts, under the same permission.
 LEGACY = frozenset((
     "me", "profile_update", "zone_set", "zone_clear", "proposal_create", "proposal_withdraw",
-    "proposal_vote", "transfer_create", "invoice_check", "my_invoices", "tax_declare", "license_apply", "license_renew",
+    "proposal_vote", "transfer_create", "invoice_check", "my_invoices", "tax_declare", "entitlement_apply",
+    "entitlement_renew",
     "request_file", "request_get", "dispute_file", "dispute_withdraw", "dispute_get", "evidence_submit", "appeal_file",
     "bid_submit", "bid_withdraw", "notification_list", "notification_read"))
 
@@ -99,6 +153,8 @@ LEGACY = frozenset((
 # for the member: each of those is held to the grant (core.op.on_behalf).
 ENABLED = LEGACY | {"payment_account_add", "payment_account_remove", "identity_submit", "self_change_quarter",
                     "federal_vote_propose", "action_get", "action_list",
+                    # GGG 0.3.1's filings: accepting an offered entitlement, and the messages on one's own filing.
+                    "entitlement_accept", "filing_message", "filing_messages",
                     # A member's own affairs, office work, organizations and administration: the direct operations
                     # of those groups that no other phase owns, and contract_create, which is prepared. Not
                     # realm_export: a full export is the member's own act, and no delegate gets a part of it.
@@ -129,6 +185,7 @@ ENABLED = LEGACY | {"payment_account_add", "payment_account_remove", "identity_s
                     "dispatch_confirm",
                     "dispatch_list",
                     "dispute_list_all",
+                    "dispute_list_mine",
                     "enforcement_escalate",
                     "enforcement_notify",
                     "enforcement_record",
@@ -233,9 +290,9 @@ ENABLED = LEGACY | {"payment_account_add", "payment_account_remove", "identity_s
                     "land_freeze",
                     "land_transfer",
                     "land_unfreeze",
-                    "license_decide",
-                    "license_revoke",
-                    "license_suspend",
+                    "entitlement_decide",
+                    "entitlement_revoke",
+                    "entitlement_suspend",
                     "penalty_execute",
                     "report_issue",
                     "tender_award",
@@ -345,7 +402,7 @@ def inbox_recipient(name, args):
     if name == "notification_read" and not args.get("all"):
         from ggg import Notification
 
-        found = Notification[str(args.get("notification") or "")]
+        found = Notification["id", str(args.get("notification") or "")]
         return found.recipient if found else None
     return args.get("recipient")
 
@@ -376,8 +433,7 @@ def stands(principal, group, place):
 
     if group == "office":
         return bool(auth.seats_in(principal, place))
-    org = place_of(group, place)
-    return bool(org and principal in (org.admins or []))
+    return auth.acting_admin(place_of(group, place), principal)
 
 
 def is_legacy(name, spec):
@@ -559,7 +615,8 @@ def vocabulary(principal):
                             "label": f"{label}: {place}" if place else label, "summary": summary, "risk": risk,
                             "longest": seconds,
                             "confirms": any(spec["tier"] == "confirm" or spec["confirm_if"] for _, spec in mine),
-                            "operations": [{"operation": name, "permission": spec["perm"], "tier": spec["tier"],
+                            # An operation no permission covers (a filing's, which checks who calls it) needs "".
+                            "operations": [{"operation": name, "permission": spec["perm"] or "", "tier": spec["tier"],
                                             "confirm_if": spec["confirm_if"]} for name, spec in mine]})
     return sorted(out, key=lambda g: list(GROUPS).index(split(g["id"])[0]))
 
@@ -571,12 +628,17 @@ def notice(grant_id, name, args, out):
     acts write only what changed."""
     if name in NO_NOTICE:
         return
-    from ggg import Delegation, Notification
+    from core import pending  # it imports this module
+    from ggg import Delegation, Notification, Proposal
 
-    grant, now = Delegation[grant_id], chain.now()
-    who, proposal = grant.label or grant.delegate, out.get("proposal") or args.get("proposal")
+    grant, now = Delegation["id", grant_id], chain.now()
+    # The realm's words: the label the requester chose is quoted, and the proposal is one the realm holds, never text a
+    # call carried, which could write lines of its own into the list of acts
+    proposal = next((p for p in (out.get("proposal"), args.get("proposal"))
+                     if isinstance(p, str) and len(p) <= 64 and Proposal["id", p] is not None), None)
+    who = pending.named(grant)
     act = f"{name} {proposal}" if proposal else name
-    shared = Notification[grant.notice] if grant.notice else None
+    shared = Notification["id", grant.notice] if grant.notice else None
     if shared is None or now - shared.at >= NOTICE_WINDOW:
         grant.notice = Notification(
             id=next_id(Notification, "N"), recipient=f"User:{grant.grantor}", topic=TOPIC, title=f"{who} did {act}",

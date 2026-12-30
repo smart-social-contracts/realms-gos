@@ -5,7 +5,7 @@
 	import { browser } from '$app/environment';
 	import { get } from 'svelte/store';
 	import { backendActorReady } from '$lib/canisters';
-	import { restoreAuthSession, resetAuthSessionRestore } from '$lib/auth';
+	import { settleIdentity, resetAuthSessionRestore } from '$lib/auth';
 	import { isAuthenticated } from '$lib/stores/auth';
 	import { realmName, realmInfo } from '$lib/stores/realmInfo';
 	import { setupStateStore } from '$lib/stores/setupState';
@@ -108,16 +108,10 @@
 	}
 
 	async function settleAuthChannel() {
-		const { isEmbeddedInPortal, waitForPortalDelegation } = await import('$lib/portal-bridge');
 		await backendActorReady;
-		await restoreAuthSession();
-
-		if (isEmbeddedInPortal() && !get(isAuthenticated)) {
-			// Reuse a session the portal already has. Do not ask the visitor to sign in.
-			await waitForPortalDelegation({ timeoutMs: 15_000, interactive: false });
-			resetAuthSessionRestore();
-			await restoreAuthSession();
-		}
+		// Reuses a session the portal already has; does not ask the visitor to sign in. The gate needs to
+		// know who is visiting, not which quarter is theirs.
+		await settleIdentity();
 
 		authChannelSettled = true;
 		const actor = get(backendStore);
@@ -128,7 +122,7 @@
 
 	async function handlePortalAuth() {
 		resetAuthSessionRestore();
-		await restoreAuthSession();
+		await settleIdentity();
 		await refreshSetupState();
 	}
 

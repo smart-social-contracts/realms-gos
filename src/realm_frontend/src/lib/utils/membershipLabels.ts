@@ -1,4 +1,4 @@
-/** Display helpers for Cedar profiles vs department membership in host chrome. */
+/** Display helpers for permission profiles vs department membership in host chrome. */
 
 export const EMPTY_MEMBERSHIP = '—';
 export const GUEST_PROFILE_LABEL = 'Guest';

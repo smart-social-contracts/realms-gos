@@ -25,7 +25,6 @@ from typing import Optional
 
 import requests
 
-NANOS = 10**9
 ROUNDS = 500  # rounds an update call may take before the mundus gives up on it
 PATIENCE = 900  # seconds of rounds a step may take before the mundus gives up on it
 TRILLION = 10**12

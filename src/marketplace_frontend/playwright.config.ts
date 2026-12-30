@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Smoke spec for the marketplace_frontend SPA. The default base URL
-// assumes a local dfx replica with marketplace_frontend deployed and
+// assumes a local network with marketplace_frontend deployed and
 // reachable at http://<canister>.localhost:4943/. CI/dev should set
 // PLAYWRIGHT_BASE_URL to that URL before running `npx playwright test`.
 export default defineConfig({
@@ -26,4 +26,9 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
+  webServer: {
+    command: 'npx vite --port 4174 --strictPort',
+    url: 'http://localhost:4174',
+    env: { VITE_ALPHA_RELEASE: 'true', VITE_INTERNET_IDENTITY_URL: 'https://id.ai' },
+  },
 });

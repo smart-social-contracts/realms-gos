@@ -35,7 +35,7 @@ def external_add(c, args):
     """Register the outside body ``external`` (an id) with its ``name``, ``kind`` (authority, journal, lender, ...) and
     ``channel``: ``manual`` when an operator delivers its dispatches, or an https URL when a bridge does. The same id
     again redefines the body. Returns ``external``."""
-    body = External[args["external"]] or External(id=args["external"])
+    body = External["id", args["external"]] or External(id=args["external"])
     body.name, body.kind, body.channel = args["name"], args["kind"], args["channel"]
     return {"external": body.id}
 
@@ -84,7 +84,7 @@ def outcome_of(args):
 
 def fill_publication(d, at, receipt):
     """A confirmed dispatch of a document to a journal gives the document's publication its date and reference."""
-    doc = Document[d.document] if d.document else None
+    doc = Document["id", d.document] if d.document else None
     if doc is not None:
         doc.publications = [{**p, "published_at": at, "ref": receipt or None} if p["dispatch"] == d.id else p
                             for p in doc.publications]

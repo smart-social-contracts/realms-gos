@@ -3,7 +3,7 @@
 // The founder signs in through the portal bridge, walks every wizard step, launches the realm and
 // lands on its public dashboard. The realm's own state is then checked through its read operations.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { Actor, HttpAgent } from '@dfinity/agent';
+import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import {
 	exposeSigner,
 	founderIdentity,
@@ -18,7 +18,7 @@ import { realmShows } from './fixtures/extension';
 import { snap } from './fixtures/snap';
 import { LAUNCH_TIMEOUT, launchThroughWizard, toolbarButton } from './fixtures/wizard';
 
-const CODEX = process.env.E2E_CODEX || 'syntropia';
+const CODEX = process.env.E2E_CODEX || 'agora';
 const WELCOME = 'Welcome to the e2e realm, built by the wizard.';
 const MANIFESTO = 'Every step of setup is tested.';
 
@@ -30,7 +30,7 @@ test.beforeAll(() => {
 
 async function ledgerSymbol(ledger: string): Promise<string> {
 	const agent = await HttpAgent.create({ host: realm.network_url, shouldFetchRootKey: true });
-	const idl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) =>
+	const idl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
 		IDL.Service({ icrc1_symbol: IDL.Func([], [IDL.Text], ['query']) });
 	const actor = Actor.createActor<{ icrc1_symbol: () => Promise<string> }>(idl as never, {
 		agent,
@@ -39,7 +39,7 @@ async function ledgerSymbol(ledger: string): Promise<string> {
 	return actor.icrc1_symbol();
 }
 
-test('the founder sets up and launches a realm through the wizard', async ({ page }) => {
+test('the founder sets up and launches a realm through the wizard', { tag: '@basic' }, async ({ page }) => {
 	test.setTimeout(LAUNCH_TIMEOUT + 5 * 60 * 1000);
 	const founder = founderIdentity(realm);
 	expect(founder.getPrincipal().toText(), 'the founder key matches the installed founder').toBe(
@@ -62,6 +62,7 @@ test('the founder sets up and launches a realm through the wizard', async ({ pag
 			welcome: WELCOME,
 			manifesto: MANIFESTO,
 			votingWindowDays: 0,
+			testMoney: 'Test money (E2E)',
 			snap
 		});
 
@@ -86,7 +87,7 @@ test('the founder sets up and launches a realm through the wizard', async ({ pag
 				expect.arrayContaining(['import_export', 'mundus_explorer'])
 			);
 			expect(installed).toEqual(expect.arrayContaining(expected));
-			// No codex sends its citizens to an outside verifier (syntropia 1.1.0 dropped it): a realm that wants
+			// No codex sends its citizens to an outside verifier: a realm that wants
 			// ZK passport proofs adds passport_verification itself, as extensions-ops.spec.ts does.
 			expect(installed, 'a codex installs no passport verifier').not.toContain(
 				'passport_verification'
@@ -95,9 +96,15 @@ test('the founder sets up and launches a realm through the wizard', async ({ pag
 
 		await test.step('the public dashboard', async () => {
 			const proceed = toolbarButton(frame, 'Continue to the public dashboard');
-			if (await proceed.isVisible().catch(() => false)) await proceed.click();
+			// The page may leave on its own between the look and the click: the next line tells whether it left.
+			if (await proceed.isVisible().catch(() => false))
+				await proceed.click({ timeout: 10_000 }).catch(() => undefined);
 			await expect(frame.locator('.setup-wizard')).toHaveCount(0, { timeout: 60_000 });
 			await expect(frame.getByText(WELCOME).first()).toBeVisible({ timeout: 120_000 });
+			// The wizard's preview shows the same words: the page must have left the setup, for good.
+			expect(page.frames().map((f) => new URL(f.url(), 'about:blank').pathname)).toContain(
+				'/extensions/public_dashboard'
+			);
 			await snap(page, 'public-dashboard');
 		});
 	} catch (err) {
@@ -124,22 +131,34 @@ test('after launch /setup sends the founder to the public dashboard', async ({ p
 	expect(status.status).not.toBe('setup');
 });
 
-test('a second member joins through the Terms step', async ({ page }) => {
+test('a second member joins through the Terms step', { tag: '@basic' }, async ({ page }) => {
 	const member = memberIdentity();
 	await exposeSigner(page, member);
-	const { frame, close } = await openInPortal(page, realm, '/join');
+	// The realm takes members by invitation: the second member follows a join link with the code setup made.
+	const { frame, close } = await openInPortal(
+		page,
+		realm,
+		`/join?code=${encodeURIComponent(realm.invite_code)}`
+	);
 	try {
 		const agree = frame.locator('#join-terms-agree');
-		const next = frame.getByRole('button', { name: 'Continue' });
+		const next = frame.locator('#join-terms-next');
+		const shown = frame.getByTestId('join-text');
 		await expect(agree).toBeVisible({ timeout: 120_000 });
-		await expect(next, 'Continue waits for the terms to be accepted').toBeDisabled();
+		await expect(shown.getByRole('heading'), 'the text the host set, not one of the code').toHaveText('Before you join the test');
+		await expect(shown).toContainText('This is a test. Be kind. <b>No</b> markup.');
+		await expect(shown.getByRole('link')).toHaveAttribute('href', 'https://example.org/terms');
+		await expect(next).toHaveText('Go on');
+		await expect(next, 'the button waits for the box to be ticked').toBeDisabled();
 		await snap(page, 'terms');
 		await agree.check();
 		await expect(next).toBeEnabled();
 		await next.click();
 
-		// The codex opens registration, so no invitation code is needed.
-		await frame.getByRole('button', { name: 'Join Realm' }).click();
+		// A button still disabled would make the click wait out the whole test.
+		const join = frame.getByRole('button', { name: 'Join Realm' });
+		await expect(join).toBeEnabled({ timeout: 60_000 });
+		await join.click();
 		await expect(frame.getByText(/You've successfully joined the realm/)).toBeVisible({
 			timeout: 120_000
 		});

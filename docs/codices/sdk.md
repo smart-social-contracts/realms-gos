@@ -36,13 +36,19 @@ sequenceDiagram
     Note over H: realm.invoice(...) records an effect, returns a Ref
     H-->>R: {ok, result, effects: [[op, args], ...]}
     loop each effect, in order
-        R->>R: replace $eff refs, run the op as the codex (Cedar checks it)
+        R->>R: replace $eff refs, run the op as the codex (the permission check tests it)
     end
 ```
 
 - **Reads** (`realm.call`, `realm.every`) run while the hook runs, and only for read operations
-  listed in `capabilities`.
-- **Writes** (`realm.effect` and the helpers built on it) only record `[op, args]`. They run after
+  listed in `capabilities` that list GGG's entities. Each row comes as the realm's views show it to legislation
+  (the fields of `VIEWS` in `core/legislation.py`, a user with its membership's status), as a layered chapter reads
+  it. A read of the realm's own beyond GGG's is refused.
+- **Writes** (`realm.effect` and the helpers built on it) are operations GGG defines that change the realm: never a
+  read, one of the realm's own beyond GGG's, one about a proposal or a vote but the filing of one, a person's
+  own act (a `self.*` permission), a step of the setup, nor a change the realm votes on, in the call or in any call it
+  carries to a vote. An effect's reply reaches a later one (`$eff:<n>:<key>`) as a plain value only: text, a
+  number, a flag. They only record `[op, args]`. They run after
   the hook returns, one by one, each as its own operation. One that fails is reported in
   `codex_status` and does not stop the next.
 - The hook has a budget of 10M instructions. At most 32 read operations may be declared.
@@ -53,13 +59,16 @@ sequenceDiagram
 |---|---|
 | `realm.config` | The codex manifest merged with the realm's `config_overrides` |
 | `realm.setting(path, default=None)` | One value of `config` by dotted path: `realm.setting("fees.registration", 0)` |
-| `realm.info` | Facts about the realm: `name`, `status`, `accounting_currency`, `accounting_currency_decimals`, `is_capital`, `is_quarter`, `open_registration` |
+| `realm.info` | Facts about the realm: `name`, `status`, `accounting_currency`, `accounting_currency_decimals`, `is_capital`, `is_quarter`, `open_registration`, `stages` (the date it first entered each stage: `{"beta": "2026-12-25"}`) |
 | `realm.stage` | `realm.info["status"]`: `setup`, `alpha`, `beta`, … |
 | `realm.now` | The chain time, in seconds |
+| `realm.today` | The date in the realm's time zone: `"2026-11-09"` |
+| `realm.voting` | The realm's voting rules: `voting_window` in seconds, and `voting_threshold` and `voting_quorum` (hundred-millionths) once somebody has set them |
+| `realm.memory` | What `realm.remember` last kept, also in an earlier version of the codex; `{}` at first |
 | `realm.currency` | `config.currency.symbol`, or else the realm's accounting currency |
 | `realm.units(amount)` | Whole tokens to the smallest unit: `units(1.5)` is `150000000` with 8 decimals |
-| `realm.context` | Everything above, raw: `{codex, config, now, realm}` |
-| `realm.call(op, **args)` | Runs a read operation and returns its reply. Raises `RuntimeError("op: error")` if it fails. |
+| `realm.context` | Everything above, raw: `{codex, config, now, today, voting, memory, realm}` |
+| `realm.call(op, **args)` | Runs a read operation and returns its reply, its rows as the realm's views show them. Raises `RuntimeError("op: error")` if it fails. |
 | `realm.every(op, key, **args)` | Yields every row of a paged read: `realm.every("department_list", "departments")` |
 | `realm.members()` | Active members, from `user_list` (needs `user_list` in `capabilities`) |
 
@@ -72,6 +81,8 @@ sequenceDiagram
 | `realm.notify(user, title, body, topic="", href="")` | `notification_send` to `User:<user>` |
 | `realm.configure(**fields)` | `realm_configure` |
 | `realm.bill_members(amount, reason, title, body)` | An invoice and a notice to each active member who is not an admin; returns the count |
+| `realm.remember(memory)` | `codex_remember`: keeps a record for later runs and versions, in place of the one before |
+| `realm.schedule(fn, every=3600)` | `codex_task_schedule`: the realm runs the codex's function `fn` now and every `every` seconds (an hour at least); asked again, `every` seconds after its last run. `fn` is a `@hook` that the manifest lists in `hooks` |
 | `realm.run_payroll(period)` | `payroll_run` for each seeded department with a `fund` and a salaried position |
 | `realm.seed()` | Creates the manifest's `seed`: departments (with policy, fund, profiles and positions) and the justice department's courts. Departments that already exist are skipped, so it is safe in `init`. |
 | `realm.seed_department(d)`, `realm.seed_courts(courts, operator)` | The two halves of `seed`, for one department or a list of courts |

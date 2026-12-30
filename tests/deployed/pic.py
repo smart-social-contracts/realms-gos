@@ -1,6 +1,6 @@
 """A realm canister on PocketIC, for tests that need the real wasm.
 
-The wasm is larger than one ingress message, so it is installed the way dfx does it:
+The wasm is larger than one ingress message, so it is installed the way the IC CLIs do it:
 gzipped, uploaded in chunks to a canister's chunk store, then installed from the chunks.
 Realms of one PocketIC instance (tests/deployed/network.py) upload it once and install from the same store.
 """
@@ -9,7 +9,7 @@ import base64
 import gzip
 import hashlib
 import json
-import os
+import time
 from pathlib import Path
 
 from ic.candid import Types, decode, encode
@@ -18,10 +18,11 @@ from pocket_ic import PocketIC
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-os.environ.setdefault("POCKET_IC_BIN", os.path.expanduser("~/.cache/dfinity/versions/0.31.0/pocket-ic"))
+# POCKET_IC_BIN names the PocketIC server (CI pins pocket-ic-server 13.0.0, see pr.yml).
 
 CHUNK = 1_000_000
 UPGRADE_ATTEMPTS = 10
+QUORUM = 20_000_000  # 20 %: the realm-wide quorum the shipped codices declare, which a realm launches with
 CONTROLLER = "kber3-kmjak-kngoi-c3iyv-ix4le-p27yv-3fzmi-vnnab-xtjtf-ndfta-wqe"
 _HASH = Types.Record({"hash": Types.Vec(Types.Nat8)})
 _UPLOAD = Types.Record({"canister_id": Types.Principal, "chunk": Types.Vec(Types.Nat8)})
@@ -49,6 +50,12 @@ GGG_ERROR = Types.Variant({
     "Forbidden": Types.Record({"permission": Types.Opt(Types.Text), "message": Types.Text}),
     "InvalidArgument": Types.Text, "Conflict": Types.Text, "Unavailable": Types.Text,
     "GenericError": Types.Record({"error_code": Types.Nat, "message": Types.Text})})
+
+
+def day(seconds):
+    """The day ``seconds`` falls in, as ``read`` and ``run`` write a GGG ``Date``: "YYYY-MM-DD" in the realm's time
+    zone, which is UTC in these tests. A due date or an end reads as the day of its last second (``day(end - 1)``)."""
+    return time.strftime("%Y-%m-%d", time.gmtime(seconds))
 
 
 def new_pocket_ic(subnet_config=None):
@@ -159,6 +166,23 @@ class Canister:
             "chunk_hashes_list": self.wasm.hashes, "wasm_module_hash": self.wasm.digest,
             "arg": arg, "sender_canister_version": [],
         })
+
+    def launch(self, founder, quorum=QUORUM):
+        """Give the realm a realm-wide ``quorum`` and launch it as ``founder`` (a principal): this release launches no
+        realm without one (api.setup.setup_launch). An earlier build ignores its name. v0.8.3 also asks how the root
+        department decides, and for ``empty_root`` where it has no officer: it is told 1 of 1. Returns setup_launch's
+        reply."""
+        out = self.call("governance_update", {"voting_quorum": quorum}, sender=founder)
+        assert out["ok"], ("governance_update", out)
+        root = self.call("setup_state", {}, sender=founder).get("root_policy") or {}
+        if root and not root.get("decided"):
+            out = self.call("department_set_policy", {"department": root["department"], "m": 1, "n": 1}, sender=founder)
+            assert out["ok"], ("department_set_policy", out)
+            root = self.call("setup_state", {}, sender=founder)["root_policy"]
+        empty = bool(root.get("by_one")) and not root.get("officer")
+        out = self.call("setup_launch", {"empty_root": True} if empty else {}, sender=founder)
+        assert out["ok"], ("setup_launch", out)
+        return out
 
     def call(self, name, args=None, sender=None, query=False):
         """Run operation ``name`` through ``read`` (query) or ``run``; returns the decoded JSON reply."""

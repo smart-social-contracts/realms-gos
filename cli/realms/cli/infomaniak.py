@@ -32,12 +32,14 @@ DEFAULT_TOKEN_ENV = "INFOMANIAK_API_TOKEN"
 # The API refuses a TTL below 60 seconds.
 DEFAULT_TTL = 60
 
-# The address behind icp1.io, for a host that cannot be a CNAME. Every IC gateway name
-# (icp1.io, icp0.io, ic0.app, boundary.dfinity.network) resolves to this one address
-# (`dig +short A icp1.io`, 25 Nov 2026). This tool used to write a second one,
-# 195.5.171.242: it accepts no connection on any port, and a browser that tried it
-# first waited 30 to 45 seconds before falling back. Run `dig` again before adding one.
-APEX_ADDRESSES = ("212.71.124.188",)
+# The addresses behind icp1.io, for a host that cannot be a CNAME. Every IC gateway name
+# (icp1.io, icp0.io, boundary.dfinity.network) resolves to these two (`dig +short A icp1.io`,
+# 16 Dec 2026), and HTTPS to gos.earth answers through either. The set has moved twice now:
+# this tool once wrote 195.5.171.242, which accepted no connection on any port (a browser that
+# tried it first waited 30 to 45 seconds), and until 16 Dec 2026 the single address
+# 212.71.124.188, which stopped accepting connections between 14 and 16 Dec. Run `dig` again
+# before changing it.
+APEX_ADDRESSES = ("185.63.149.247", "85.232.245.174")
 
 APEX_SOURCE = "."
 

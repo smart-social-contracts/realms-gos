@@ -22,7 +22,7 @@ from rich.console import Console
 
 from .. import release_assets
 from ..descriptor_flags import TEST_PARAM_MAP
-from ..realm_api import call_op
+from ..realm_api import call_op, outcome
 from ..utils import console, get_project_root
 
 DEPLOYER_URL = os.environ.get("DEPLOYER_URL", "https://deploy.realmsgos.dev")
@@ -48,36 +48,33 @@ def _queue_ids(infra: dict | None) -> tuple[str, str]:
     return str(infra["registry_canister_id"]).strip(), str(infra["installer_canister_id"]).strip()
 
 
-def _dfx_call(canister_id: str, method: str, arg: str, network: str, *, query: bool = False) -> str:
-    cmd = ["dfx", "canister", "call", canister_id, method, arg, "--network", network, "--output", "json"]
-    if query:
-        cmd.append("--query")
-    project_root = get_project_root()
-    env = {**os.environ, "TERM": "xterm", "DFX_WARNING": "-mainnet_plaintext_identity"}
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=project_root, env=env)
+def _icp_call(canister_id: str, method: str, arg: str, network: str, *, query: bool = False):
+    """Call a canister with icp and return its reply as Python values (candid_text)."""
+    from ..candid_text import parse_reply
+    from .extension import _icp_call_raw
+
+    result = _icp_call_raw(canister_id, method, arg, network, None, is_query=query)
     if result.returncode != 0:
-        raise RuntimeError(f"dfx call failed: {result.stderr}")
-    return result.stdout.strip()
+        raise RuntimeError(f"icp call failed: {result.stderr}")
+    return parse_reply(result.stdout)
 
 
-def _dfx_call_file(canister_id: str, method: str, arg: str, network: str,
-                    *, candid_file: str = None) -> str:
-    """Like _dfx_call but writes the argument to a temp file (for large blobs)."""
-    import re as _re
+def _icp_call_file(canister_id: str, method: str, arg: str, network: str,
+                   *, candid_file: str = None) -> str:
+    """Call with the argument in a file (large blobs); returns icp's Candid text."""
+    from .extension import _icp_call_cmd
+
     with tempfile.NamedTemporaryFile(mode="w", suffix=".candid", delete=False) as f:
         f.write(arg)
         f.flush()
         try:
-            cmd = ["dfx", "canister", "call", canister_id, method,
-                   "--argument-file", f.name, "--network", network]
+            cmd = _icp_call_cmd(canister_id, method, network, None) + ["--args-file", f.name]
             if candid_file:
                 cmd += ["--candid", candid_file]
-            project_root = get_project_root()
-            env = {**os.environ, "TERM": "xterm", "DFX_WARNING": "-mainnet_plaintext_identity"}
             result = subprocess.run(cmd, capture_output=True, text=True,
-                                    cwd=project_root, env=env, timeout=300)
+                                    cwd=get_project_root(), timeout=300)
             if result.returncode != 0:
-                raise RuntimeError(f"dfx {method} failed: {result.stderr}")
+                raise RuntimeError(f"icp {method} failed: {result.stderr}")
             return result.stdout.strip()
         finally:
             os.unlink(f.name)
@@ -187,12 +184,13 @@ def _build_artifacts(
         artifacts["realm_backend"] = wasm_gz
 
         console.print("  Generating Candid declarations...")
+        # didc, through the repository's own script (it needs didc on the PATH, or DIDC)
         result = subprocess.run(
-            ["dfx", "generate", "realm_backend"],
+            [sys.executable, "scripts/generate_declarations.py", "realm_backend"],
             cwd=project_root, capture_output=True, text=True, env=build_env,
         )
         if result.returncode != 0:
-            console.print(f"  [yellow]dfx generate warning: {result.stderr[:200]}[/yellow]")
+            console.print(f"  [yellow]declarations not regenerated: {(result.stderr or result.stdout)[:200]}[/yellow]")
 
     if scope != "backend_only":
         import shutil
@@ -490,17 +488,17 @@ def _upload_branding_to_canister(frontend_id: str, manifest_dir: Path, network: 
                 blob_hex = "".join(f"\\{b:02x}" for b in data)
                 arg = (f'(record {{ key="{asset_key}"; content_type="image/png"; '
                        f'content=blob "{blob_hex}"; content_encoding="identity"; sha256=null }})')
-                _dfx_call_file(frontend_id, "store", arg, network)
+                _icp_call_file(frontend_id, "store", arg, network)
             else:
                 # Chunked upload for large files
-                result = _dfx_call_file(frontend_id, "create_batch", "(record {})", network)
+                result = _icp_call_file(frontend_id, "create_batch", "(record {})", network)
                 batch_id = _parse_nat(result)
                 chunk_ids = []
                 for i in range(0, len(data), _BRANDING_CHUNK_SIZE):
                     chunk = data[i:i + _BRANDING_CHUNK_SIZE]
                     blob_hex = "".join(f"\\{b:02x}" for b in chunk)
                     arg = f'(record {{ batch_id = {batch_id} : nat; content = blob "{blob_hex}" }})'
-                    result = _dfx_call_file(frontend_id, "create_chunk", arg, network)
+                    result = _icp_call_file(frontend_id, "create_chunk", arg, network)
                     chunk_ids.append(_parse_nat(result))
 
                 sha_bytes = bytes.fromhex(sha)
@@ -521,7 +519,7 @@ def _upload_branding_to_canister(frontend_id: str, manifest_dir: Path, network: 
                         f'chunk_ids = vec {{ {chunk_ids_str} }}; '
                         f'sha256 = opt blob "{sha_blob}"; }} }};'
                         f' }}; }})')
-                    _dfx_call_file(frontend_id, "commit_batch", commit_arg, network,
+                    _icp_call_file(frontend_id, "commit_batch", commit_arg, network,
                                    candid_file=did_path)
                 finally:
                     Path(did_path).unlink(missing_ok=True)
@@ -584,16 +582,21 @@ def _resolve_portal_url(realm: dict, network: str, derivation_origin: str, regis
     slug = _normalize_slug(realm.get("display_name") or realm.get("name") or "")
     if not slug or not derivation_origin:
         return ""
+    origin = derivation_origin.rstrip("/")
     if registry_id:
         try:
-            raw = _dfx_call(registry_id, "resolve_slug", f'("{slug}")', network)
-            payload = json.loads(raw)
+            payload = _icp_call(registry_id, "resolve_slug", f'("{slug}")', network)
             inner = json.loads(payload.get("Ok", "{}"))
             if inner.get("success") and inner.get("portal_url"):
-                return str(inner["portal_url"]).rstrip("/")
+                portal = str(inner["portal_url"]).rstrip("/")
+                # The realm accepts sessions from its portal: only one on the environment's own origin is taken.
+                if portal == origin or portal.startswith(origin + "/"):
+                    return portal
+                console.print(f"  [yellow]resolve_slug({slug}) named a portal off {origin}; using {origin}/r/{slug}"
+                              "[/yellow]")
         except Exception as e:
             console.print(f"  [dim]resolve_slug({slug}) failed, using fallback portal_url: {e}[/dim]")
-    return f"{derivation_origin.rstrip('/')}/r/{slug}"
+    return f"{origin}/r/{slug}"
 
 
 def _canister_ids_bool_fields(network: str, parameters: dict | None = None) -> dict[str, bool]:
@@ -603,6 +606,25 @@ def _canister_ids_bool_fields(network: str, parameters: dict | None = None) -> d
         # Only what the descriptor declares; no environment gets a bypass by name.
         fields["test_mode_ii_bypass"] = bool(parameters["TEST_MODE_II_BYPASS"])
     return fields
+
+
+def canister_ids_js(backend_id: str, file_registry_id: str = "", derivation_origin: str = "", portal_url: str = "",
+                    flags: dict | None = None) -> str:
+    """The ``globalThis.__CANISTER_IDS`` statement of /canister_ids.js. Each value is written as JSON, so none can end
+    its string and add code of its own to the realm's origin."""
+    ids: dict = {"realm_backend": backend_id, "internet_identity": "https://identity.ic0.app"}
+    if file_registry_id:
+        ids["file_registry"] = file_registry_id
+    if derivation_origin:
+        ids["derivation_origin"] = derivation_origin
+    if portal_url:
+        # Drives the raw-origin → portal redirect in the SPA (auth.js
+        # getPortalRedirectUrl); without it a direct icp0.io visit tries II
+        # login on the raw origin and fails with "Unverified origin".
+        ids["portal_url"] = portal_url
+    for key, value in (flags or {}).items():
+        ids[key] = bool(value)
+    return "globalThis.__CANISTER_IDS=" + json.dumps(ids, separators=(",", ":")) + ";"
 
 
 def _store_canister_ids(frontend_id: str, backend_id: str, network: str,
@@ -626,26 +648,14 @@ def _store_canister_ids(frontend_id: str, backend_id: str, network: str,
     """
     if not frontend_id or not backend_id:
         return
-    fields = ['realm_backend:"' + backend_id + '"',
-              'internet_identity:"https://identity.ic0.app"']
-    if file_registry_id:
-        fields.append('file_registry:"' + file_registry_id + '"')
-    if derivation_origin:
-        fields.append('derivation_origin:"' + derivation_origin + '"')
-    if portal_url:
-        # Drives the raw-origin → portal redirect in the SPA (auth.js
-        # getPortalRedirectUrl); without it a direct icp0.io visit tries II
-        # login on the raw origin and fails with "Unverified origin".
-        fields.append('portal_url:"' + portal_url + '"')
-    for key, value in _canister_ids_bool_fields(network, parameters).items():
-        fields.append(f"{key}:{'true' if value else 'false'}")
-    js = 'globalThis.__CANISTER_IDS={' + ",".join(fields) + '};'
+    js = canister_ids_js(backend_id, file_registry_id, derivation_origin, portal_url,
+                         _canister_ids_bool_fields(network, parameters))
     js += _staging_test_identity_js(network, infra)
     escaped = js.replace('\\', '\\\\').replace('"', '\\"')
     arg = ('(record { key = "/canister_ids.js"; content_type = "application/javascript"; '
            'content_encoding = "identity"; content = blob "' + escaped + '"; sha256 = null })')
     try:
-        _dfx_call_file(frontend_id, "store", arg, network)
+        _icp_call_file(frontend_id, "store", arg, network)
         console.print("  📍 canister_ids.js re-stored on frontend")
     except Exception as e:
         console.print(f"  [yellow]⚠ canister_ids.js store failed: {e}[/yellow]")
@@ -676,7 +686,7 @@ _PINNED_FRONTEND_PREFIXES = ("/custom/", "/ext/")
 def _pin_frontend_directories(frontend_id: str, network: str) -> None:
     for prefix in _PINNED_FRONTEND_PREFIXES:
         try:
-            _dfx_call(frontend_id, "pin_directory", f'(record {{ prefix = "{prefix}" }})', network)
+            _icp_call(frontend_id, "pin_directory", f'(record {{ prefix = "{prefix}" }})', network)
             console.print(f"  📌 Pinned {prefix} on frontend canister")
         except Exception as e:
             console.print(f"  [yellow]⚠ pin_directory {prefix} failed (non-fatal): {e}[/yellow]")
@@ -721,6 +731,8 @@ def _post_deploy_config(realm: dict, network: str, version: str, parameters: dic
             reply = {"error": e}
         if not reply.get("ok"):
             console.print(f"  [yellow]⚠ {name} failed: {reply.get('error')}[/yellow]")
+        elif reply.get("requires_vote"):  # a launched realm decides its configuration by vote
+            console.print(f"  [yellow]{name}: {outcome(reply)[1]}: it applies once the realm approves it[/yellow]")
 
     # Upload branding and pin /custom/ on the frontend canister
     if frontend_id:
@@ -764,9 +776,32 @@ def _report_problems(backend_id: str, network: str) -> None:
         console.print(f"  [yellow]⚠ {problem}[/yellow]")
 
 
+ASSETS_NOT_VERIFIED = "assets not verified (the installer compared no hash of the frontend files)"
+
+
+def expected_hashes_for(backend_hash: str, frontend_hash: str) -> dict:
+    """What the installer is asked to check: the backend wasm's sha256, and the frontend tarball's, to compare with
+    the files it is told were uploaded."""
+    hashes = {}
+    if backend_hash:
+        hashes["backend_wasm"] = backend_hash
+    if frontend_hash:
+        hashes["frontend_assets"] = frontend_hash
+    return hashes
+
+
+def _assets_compared(job: dict, expected: str) -> bool:
+    """Whether the installer compared the frontend's files with the hash this deploy sent. Only an installer that
+    reports the hash it compared (``expected_assets_hash``) shows that: ``assets_verified`` alone is also set when
+    there was nothing to compare."""
+    return (bool(expected) and int(job.get("assets_verified") or 0) == 1
+            and (job.get("expected_assets_hash") or "").strip().lower() == expected.strip().lower())
+
+
 def _submit_and_poll(manifest: dict, network: str) -> bool:
     """Submit deployment request and poll for completion."""
     realm_name = manifest.get("name", "unknown")
+    expected_assets = (manifest.get("expected_hashes") or {}).get("frontend_assets", "")
     registry_id = manifest.get("registry_canister_id", "")
     if not registry_id:
         console.print("[red]  manifest names no registry_canister_id[/red]")
@@ -777,8 +812,7 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
 
     console.print(f"  Submitting to registry ({registry_id})...")
     try:
-        raw = _dfx_call(registry_id, "request_deployment", candid_arg, network)
-        result = json.loads(json.loads(raw) if raw.startswith('"') else raw)
+        result = json.loads(_icp_call(registry_id, "request_deployment", candid_arg, network))
     except Exception as e:
         console.print(f"[red]  request_deployment failed: {e}[/red]")
         return False
@@ -806,8 +840,7 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
         time.sleep(POLL_INTERVAL_S)
         elapsed = int(time.time() - start)
         try:
-            raw = _dfx_call(installer_id, "get_deployment_job_status", f'("{job_id}")', network, query=True)
-            data = json.loads(raw)
+            data = _icp_call(installer_id, "get_deployment_job_status", f'("{job_id}")', network, query=True)
             ok = data.get("Ok") or (data if "job_id" in data else None)
             if ok:
                 status = ok.get("status", "unknown")
@@ -839,8 +872,10 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
                             parts.append(f"wasm hash {actual}{'==' if actual == expected[:12] else '≠'}{expected}")
                         else:
                             parts.append("verifying wasm hash")
-                    if assets_ok:
+                    if assets_ok and _assets_compared(ok, expected_assets):
                         parts.append("assets [green]✓[/green]")
+                    elif assets_ok:
+                        parts.append(f"[yellow]{ASSETS_NOT_VERIFIED}[/yellow]")
                     else:
                         parts.append("verifying assets")
                     detail = " | ".join(parts)
@@ -848,7 +883,7 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
                     fe = ok.get("frontend_canister_id", "")
                     assets_ok = ok.get("assets_verified", 0)
                     detail = f"uploading assets to {fe}" if fe else "deploying frontend"
-                    if assets_ok:
+                    if assets_ok and _assets_compared(ok, expected_assets):
                         detail += " (verified)"
                 elif status == "extensions":
                     task_id = ok.get("ext_deploy_task_id", "")
@@ -869,6 +904,8 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
                         console.print(f"         backend:  {be}")
                     if fe:
                         console.print(f"         frontend: {fe}")
+                        if not _assets_compared(ok, expected_assets):
+                            console.print(f"         [yellow]{ASSETS_NOT_VERIFIED}[/yellow]")
                     if error:
                         console.print(f"  [yellow]⚠ {error}[/yellow]")
                     console.print(f"  [green]Deployment succeeded ({duration} total)[/green]")
@@ -1034,9 +1071,7 @@ def mundus_deploy_descriptor_command(
         console.print(f"  frontend: {frontend_url} (sha256={frontend_hash[:16]}...)")
     console.print()
 
-    expected_hashes = {}
-    if backend_hash:
-        expected_hashes["backend_wasm"] = backend_hash
+    expected_hashes = expected_hashes_for(backend_hash, frontend_hash)
 
     # Resolve deployed version for post-deploy config
     deployed_version = ""

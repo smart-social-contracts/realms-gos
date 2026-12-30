@@ -1,9 +1,8 @@
-"""The purchases switch: paid listings cannot be bought until an admin turns it on.
+"""Purchases: free listings can be bought, paid ones not until a payment is verified.
 
-  1. While off (the default), buying a paid listing is refused and changes nothing.
+  1. Buying a paid listing is refused and changes nothing, the switch on or off: nothing checks a payment yet.
   2. Free listings can always be bought.
-  3. Once on, paid listings can be bought.
-  4. Only admins (and controllers) flip the switch.
+  3. Only admins (and controllers) flip the switch, which changes nothing for now.
 """
 
 import pytest
@@ -57,13 +56,14 @@ def test_free_purchase_works_while_off(create, buy, details, item_id):
 
 
 @pytest.mark.parametrize("create,buy,details,item_id", KINDS)
-def test_paid_purchase_works_once_on(as_caller, create, buy, details, item_id):
+def test_a_paid_purchase_is_refused_with_the_switch_on_too(as_caller, create, buy, details, item_id):
     create(price_e8s=100)
     make_admin(as_caller)
     assert config_api.set_purchases_enabled(True)["success"]
 
-    assert buy(BUYER, item_id)["success"] is True
-    assert details()["installs"] == 1
+    r = buy(BUYER, item_id)
+    assert r["success"] is False and r["error"] == config_api.PURCHASES_COMING_SOON
+    assert details()["installs"] == 0
 
 
 def test_switch_is_off_until_set():

@@ -2,7 +2,9 @@
 
 Read from sorted indexes (Entity.top_by): a ranking is one range read plus
 the listings it returns, however many listings exist. Ties in the first
-counter are broken by the second, then by the newer listing.
+counter are broken by the second, then by the newer listing. A verified
+ranking reads the indexes led by ``shown``, which hold the verified listings
+and no other (core.models._keep_state_in_step).
 """
 
 from typing import Dict, List
@@ -14,6 +16,7 @@ from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
     ExtensionListingEntity,
+    listing_indexes_ready,
 )
 
 
@@ -35,6 +38,10 @@ def _top(entity_cls, fields, n: int, verified_only: bool) -> list:
             return False
         return not verified_only or str(listing.verification_status) == "verified"
 
+    # The verified ranking reads the index that holds the verified listings
+    # alone, once it is complete: no other listing can push one out of it
+    if verified_only and listing_indexes_ready():
+        fields = ("shown",) + tuple(fields)
     listings, _ = entity_cls.top_by(
         fields, count=_clamp_n(n), where=visible, scan_limit=_SCAN_LIMIT
     )

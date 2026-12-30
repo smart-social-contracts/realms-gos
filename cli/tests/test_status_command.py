@@ -15,7 +15,7 @@ def replies(name, *args, **kwargs):
     return {"ok": True, "problems": [NO_SOURCE_FUND]}
 
 
-@patch("subprocess.run")  # dfx ping
+@patch("subprocess.run")  # icp network ping
 @patch("realms.cli.main.check_dependencies", return_value=True)
 @patch("realms.cli.main.get_current_realm", return_value=None)
 @patch("realms.cli.main.get_effective_network_and_canister", return_value=("local", "realm_backend"))

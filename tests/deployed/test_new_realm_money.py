@@ -52,7 +52,7 @@ def ok(realm, op, who, query=False, **args):
 
 def books(realm, people):
     """What the books say ROOT holds in DOM."""
-    return ok(realm, "treasury_view", people["ctl"], query=True)["funds"]["ROOT"].get("DOM", 0)
+    return int(ok(realm, "treasury_view", people["ctl"], query=True)["funds"]["ROOT"].get("DOM", "0"))  # Money: digits
 
 
 @pytest.fixture(scope="module")
@@ -80,12 +80,12 @@ def test_the_wizard_launches_a_realm_whose_treasury_can_take_payments(realm, led
     ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8,
        token_canister_id=ledger.id.to_str())
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     for member in ("alice", "bob"):
         ok(realm, "realm_join", people[member])
     treasury = ok(realm, "treasury_view", people["ctl"], query=True)
     assert treasury["config"]["source_fund"] == "ROOT" and treasury["funds"] == {"ROOT": {}}
-    assert [(t["id"], t["ledger"], t["fee"]) for t in treasury["tokens"]] == [("DOM", ledger.id.to_str(), FEE)]
+    assert [(t["id"], t["ledger"], t["fee"]) for t in treasury["tokens"]] == [("DOM", ledger.id.to_str(), str(FEE))]
 
 
 def test_a_member_pays_an_invoice_and_the_money_reaches_the_account_the_realm_pays_from(realm, ledger, people):

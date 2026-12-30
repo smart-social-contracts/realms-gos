@@ -114,19 +114,6 @@ export async function aesGcmDecrypt(key: CryptoKey, ciphertext: string): Promise
 // ---------------------------------------------------------------------------
 
 /**
- * Encrypt a private-data JSON object for storage.
- *
- * Returns an `enc:v=2:iv=...:d=...` string for `private_data_update`.
- */
-export async function encryptPrivateData(
-	backend: any,
-	data: Record<string, string>
-): Promise<string> {
-	const key = await deriveAesKey(backend);
-	return aesGcmEncrypt(key, JSON.stringify(data));
-}
-
-/**
  * Decrypt a stored private-data blob back into a JSON object.
  *
  * Accepts both `enc:v=2:…` format and legacy raw hex.

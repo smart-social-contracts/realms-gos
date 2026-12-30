@@ -33,6 +33,9 @@ class Ref(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("a Ref never changes")
 
+    def __delattr__(self, name):
+        raise LegislationError("a Ref never changes")
+
     def to_json(self):
         return {"kind": self.kind, "id": self.id}
 
@@ -79,6 +82,9 @@ class Args(metaclass=Sealed):
         object.__setattr__(self, "__data__", freeze(data))
 
     def __setattr__(self, name, value):
+        raise LegislationError("an operation's arguments never change")
+
+    def __delattr__(self, name):
         raise LegislationError("an operation's arguments never change")
 
     def __getattr__(self, name):
@@ -135,16 +141,19 @@ class Queued(metaclass=Sealed):
 
 
 class Effects(metaclass=Sealed):
-    """The GGG operations a call queued, in order, as ``[op, args]`` plain data."""
+    """The GGG operations a call queued, in order, as ``[op, args]`` plain data, and in ``by``, for each, the subject
+    matters whose methods were ``running`` when it was queued: the realm lets an operation be an act only when every one
+    of them may do it (core.legislation.lacking)."""
 
-    def __init__(self, operations=None):
-        self.queued = []
-        self.operations = operations
+    def __init__(self, operations=None, running=()):
+        self.queued, self.by = [], []
+        self.operations, self.running = operations, running
 
     def queue(self, op, args):
         if self.operations is not None and op not in self.operations:
             raise LegislationError(f"{op!r} is not a GGG operation")
         self.queued.append([op, plain(args)])
+        self.by.append(sorted(set(self.running)))
         return Queued(len(self.queued) - 1)
 
 
@@ -184,6 +193,9 @@ class Event(metaclass=Sealed):
             )
         object.__setattr__(self, name, value)
 
+    def __delattr__(self, name):
+        raise LegislationError(f"event.{name}: an event's attributes are never deleted")
+
     def seal(self):
         """Freeze every attribute set so far, before the next layer's hook runs."""
         names = [name for name in vars(self) if name != "__sealed__"]
@@ -198,10 +210,11 @@ class Context(metaclass=Sealed):
     subject matters' methods are running (``running``, outermost first) and how many calls between subject matters are
     in progress (``depth``, at most ``MAX_DEPTH``)."""
 
-    def __init__(self, codex, now=0, approvals=(), operations=None, local_day=None):
+    def __init__(self, codex, now=0, approvals=(), operations=None, local_day=None, read=None):
         self.codex, self.now, self.approvals = codex, now, frozenset(approvals)
-        self.effects = Effects(operations)
         self.running, self.depth = [], 0
+        self.effects = Effects(operations, self.running)
+        self.read = read  # the realm's: a read operation and its arguments, to its reply (layered-codex.md §9.3, acts)
         self.local_day = local_day  # the realm's: a UTC timestamp to its local day, YYYY-MM-DD (layered-codex.md §4.5)
 
 

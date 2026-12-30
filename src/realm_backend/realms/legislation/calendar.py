@@ -114,6 +114,11 @@ class Calendar(metaclass=Sealed):
             "the realm's calendar never changes: it is the union of the layers' calendar.json"
         )
 
+    def __delattr__(self, name):
+        raise LegislationError(
+            "the realm's calendar never changes: it is the union of the layers' calendar.json"
+        )
+
     @staticmethod
     def _layer(data, weekend, holidays):
         """One parsed ``calendar.json``: ``weekend`` (day names) and ``years`` (``{"2027": [{"date": ...}]}``).

@@ -2,18 +2,21 @@
 // brings the stack up and prepares the portal (scripts/e2e_gaas_scale.py writes GAAS_JSON, with a voucher);
 // on a stack that is up, `npx playwright test -c playwright.gaas.config.ts scale.spec.ts` runs this file alone.
 // A visitor signs in on the portal and launches a realm (Alpha: credits, no payment); the founder walks the
-// setup wizard, choosing a voting window of zero (open until certain); registration is open and auto-scaling
-// on. Members join through the Terms until the capital is 90% full and the realm proposes its next quarter. A
+// setup wizard, choosing a voting window of zero (open until certain);
+// auto-scaling is on. The realm takes members by invitation: the founder makes a code, and members join with it
+// through the Terms until the capital is 90% full and the realm proposes its next quarter. A
 // member files a proposal through the voting form, the members vote both through, Casals builds the quarter,
 // the capital adopts it, and the next member to join lands in it.
 //
 // GAAS_JSON may name an https network_url (a live replica: no root key is fetched).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Browser, type FrameLocator, type Page } from '@playwright/test';
-import { Actor, HttpAgent } from '@dfinity/agent';
-import { Ed25519KeyIdentity } from '@dfinity/identity';
+import { Actor, HttpAgent } from '@icp-sdk/core/agent';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { done } from '../standalone/fixtures/ops';
 import { exposeSigner, needsRootKey, openInPortal, readOp, type StandaloneRealm } from '../standalone/fixtures/realm';
 import { LAUNCH_TIMEOUT, launchThroughWizard } from '../standalone/fixtures/wizard';
+import { launchFromPortal, realmLink, setupLink } from './portal';
 
 interface Gaas {
 	network_url: string;
@@ -28,7 +31,7 @@ interface Gaas {
 }
 
 const G: Gaas = JSON.parse(readFileSync(process.env.GAAS_JSON || '/tmp/e2e/gaas.json', 'utf8'));
-const CODEX = process.env.E2E_CODEX || 'syntropia';
+const CODEX = process.env.E2E_CODEX || 'agora';
 // While working on the later steps: the realm a run launched (it writes GAAS_JSON.realm.json), reused as is.
 const REUSE = process.env.SCALE_REALM_JSON;
 const WELCOME = 'Welcome to a realm that grows.';
@@ -62,7 +65,7 @@ async function agentAs(identity?: Ed25519KeyIdentity) {
 
 /** Whether the asset canister ``canister`` answers /index.html. */
 async function frontendServes(canister: string): Promise<boolean> {
-	const idl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) =>
+	const idl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
 		IDL.Service({
 			http_request: IDL.Func(
 				[
@@ -87,7 +90,7 @@ async function frontendServes(canister: string): Promise<boolean> {
 }
 
 async function redeemVoucher(founder: Ed25519KeyIdentity, code: string) {
-	const idl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) =>
+	const idl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
 		IDL.Service({ redeem_voucher: IDL.Func([IDL.Text], [IDL.Text], []) });
 	const registry = Actor.createActor<{ redeem_voucher: (c: string) => Promise<string> }>(idl as never, {
 		agent: await agentAs(founder),
@@ -104,7 +107,7 @@ interface Job {
 }
 
 async function job(id: string): Promise<Job> {
-	const idl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) => {
+	const idl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) => {
 		const record = IDL.Record({
 			status: IDL.Text,
 			backend_canister_id: IDL.Text,
@@ -124,44 +127,9 @@ async function job(id: string): Promise<Job> {
 	return out.Ok;
 }
 
-/**
- * The portal's launch wizard for a realm called ``realmName``: platform, basics (the name), subnet, review & deploy.
- * Alpha has no payment step: the review shows the realm's price in credits and nothing to pay. (A registry in
- * can_test_mode, as on every local stack, launches without taking the credits, so the balance is not checked
- * here.) Returns the job id.
- */
-async function launchFromPortal(page: Page, realmName: string): Promise<string> {
-	await page.goto(`${G.portal_url}/deploy-gos`, { waitUntil: 'networkidle' });
-	const next = page.getByRole('button', { name: 'Continue' });
-	const name = page.locator('#name');
-	// The first click can land before the wizard has hydrated: click until the next step shows.
-	await expect(async () => {
-		await next.click();
-		await expect(name).toBeVisible({ timeout: 2_000 });
-	}).toPass({ timeout: 60_000 });
-	await name.fill(realmName);
-	await snap(page, 'portal-basics');
-	await next.click();
-	await next.click();
-	const launch = page.getByRole('button', { name: 'Launch realm' });
-	// The credits load after the page: refresh them until the launch button shows.
-	const refresh = page.getByRole('button', { name: 'Refresh' });
-	await expect(async () => {
-		if (await refresh.isVisible()) await refresh.click();
-		await expect(launch).toBeVisible({ timeout: 3_000 });
-	}).toPass({ timeout: 60_000 });
-	await snap(page, 'portal-review');
-	await expect(page.locator('.deploy-cost')).toHaveText(/Cost: \d+ credits/);
-	await expect(page.getByText(/pay with card|stripe/i), 'Alpha has no payment step').toHaveCount(0);
-	await launch.click();
-	await page.waitForURL(/\/my-dashboard\/deployments\?job=/, { timeout: 120_000 });
-	await snap(page, 'portal-deployment');
-	return new URL(page.url()).searchParams.get('job')!;
-}
-
 let realm: StandaloneRealm;
 
-const readIdl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) =>
+const readIdl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
 	IDL.Service({ read: IDL.Func([IDL.Text, IDL.Text], [IDL.Text], ['query']) });
 
 /** A read operation of ``canister`` (the realm or one of its quarters), signed as ``identity``. */
@@ -232,12 +200,13 @@ async function pickTestIdentity(page: Page, frame: FrameLocator, seat: number) {
 	await frame.getByRole('button', { name: /^Continue as/ }).click();
 }
 
-/** The Terms step of the join page: Continue stays disabled until the member ticks the agreement. */
+/** The Terms step of the join page, when the realm has a text for it: its button waits for the member's tick. */
 async function acceptTerms(page: Page, frame: FrameLocator, seat: number) {
 	const agree = frame.locator('#join-terms-agree');
-	const proceed = frame.getByRole('button', { name: 'Continue' });
-	await expect(agree).toBeVisible({ timeout: 120_000 });
-	await expect(proceed, 'Continue waits for the agreement').toBeDisabled();
+	const proceed = frame.locator('#join-terms-next');
+	await expect(agree.or(frame.getByRole('button', { name: 'Join Realm' })).first()).toBeVisible({ timeout: 120_000 });
+	if (!(await agree.isVisible())) return;
+	await expect(proceed, 'the button waits for the agreement').toBeDisabled();
 	if (seat === 1) await snap(page, 'terms');
 	// The page can remount once sign-in settles, which clears the tick: tick again until it holds.
 	let ticks = 0;
@@ -249,11 +218,26 @@ async function acceptTerms(page: Page, frame: FrameLocator, seat: number) {
 	await proceed.click();
 }
 
-/** Member ``seat`` joins through the realm's join page, Terms included; returns the quarter it joined. */
+/** The invite code the members join with: the realm takes members by invitation (Agora). The founder,
+ * the administrator, makes one for all of them after the launch; a quarter redeems a code of the capital's too. */
+let inviteCode = '';
+
+/** Member ``seat`` joins with the invite code through the realm's join page, Terms included; returns the quarter it
+ * joined. */
 async function join(browser: Browser, seat: number): Promise<string> {
-	return asMember(browser, seat, '/join', async (page, frame) => {
+	return asMember(browser, seat, `/join?code=${encodeURIComponent(inviteCode)}`, async (page, frame) => {
 		await pickTestIdentity(page, frame, seat);
+		// A realm of more than one quarter asks which is yours (#900); a newcomer says they are new.
+		if (quarterIds.length > 1) {
+			await frame.getByRole('button', { name: "I don't know it, or I'm new here" }).click({ timeout: 120_000 });
+		}
 		await acceptTerms(page, frame, seat);
+		// The code comes with the link; a page the identity picker loaded again without it gets it typed in.
+		const code = frame.locator('#invite-code');
+		if ((await code.isVisible()) && (await code.isEditable()) && !(await code.inputValue())) {
+			await code.fill(inviteCode);
+			await code.press('Enter');
+		}
 		const quarter = frame.getByText(/JOINING QUARTER/i).locator('xpath=..');
 		const joinButton = frame.getByRole('button', { name: 'Join Realm' });
 		await expect(joinButton).toBeEnabled({ timeout: 120_000 });
@@ -335,7 +319,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 
 	if (!REUSE) await test.step('the founder launches the realm from the portal', async () => {
 		expect((await redeemVoucher(founder, G.voucher_code)).success, 'the voucher pays for one realm').toBe(true);
-		const id = await launchFromPortal(page, G.realm_name);
+		const id = await launchFromPortal(page, G.portal_url, G.realm_name, snap);
 		let done: Job | undefined;
 		await expect
 			.poll(
@@ -361,9 +345,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 			name: G.realm_name
 		};
 		expect((await readOp(realm, 'status')).status).toBe('setup');
-		expect(await profilesOf(founder), 'the creator is the administrator from the start').toEqual(
-			expect.arrayContaining(['admin', 'founder'])
-		);
+		expect(await profilesOf(founder), 'the creator is the administrator from the start').toContain('admin');
 		writeFileSync(`${process.env.GAAS_JSON || '/tmp/e2e/gaas.json'}.realm.json`, JSON.stringify(realm, null, 1));
 	});
 
@@ -383,9 +365,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 			await close();
 		}
 		expect((await readOp(realm, 'status')).status).not.toBe('setup');
-		const profiles = await profilesOf(founder);
-		expect(profiles, 'the creator is still the administrator once the realm has launched').toContain('admin');
-		expect(profiles, 'the launch ends the setup rights').not.toContain('founder');
+		expect(await profilesOf(founder), 'the creator is still the administrator once the realm has launched').toContain('admin');
 	});
 
 	await test.step('auto-scaling is on: a test network scales at 9 of 10', async () => {
@@ -400,6 +380,12 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 		const scale = await readOp(realm, 'scale_status');
 		expect(scale.enabled, 'auto-scaling is on').toBe(true);
 		expect(scale.scale_at, 'a test network scales at 9 of 10').toBe(9);
+	});
+
+	await test.step('the founder makes the invite code the members join with', async () => {
+		const made = await done<{ invite: { code: string } }>(realm, 'invite_create', { max_uses: 50 }, founder);
+		inviteCode = made.invite.code;
+		expect(inviteCode, 'an invite code').not.toBe('');
 	});
 
 	await test.step('members join until the capital is 90% full; the realm proposes a quarter', async () => {
@@ -421,10 +407,12 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 	});
 
 	await test.step('the members vote the proposals through', async () => {
-		const open = await readAs(founder, realm.realm_backend, 'proposal_list', { status: 'voting' });
-		const quarterAdd = (open.proposals ?? []).find((p: any) => String(p.title).startsWith('quarter_add'))?.id ?? '';
-		expect(quarterAdd, 'the realm filed quarter_add').not.toBe('');
+		// Found by the id scale_status keeps, not by its title: the title is written for the members ("Add Quarter 1").
+		const quarterAdd = String((await readOp(realm, 'scale_status')).request ?? '');
+		expect(quarterAdd, 'the realm filed a proposal for its next quarter').not.toBe('');
 		const filed = await readAs(founder, realm.realm_backend, 'proposal_get', { proposal: quarterAdd });
+		expect(filed.proposal.action?.op, 'the realm filed quarter_add').toBe('quarter_add');
+		expect(filed.proposal.status, 'the members can vote on it').toBe('voting');
 		expect(filed.proposal.deadline, 'the voting window the founder set (0): open until certain').toBe(0);
 		const needed = Math.floor(voters.length / 2) + 1;
 		for (const seat of voters.slice(0, needed)) await voteYes(browser, seat, [quarterAdd, poll]);
@@ -451,9 +439,10 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 					if (scale.pending?.error) console.log(`adoption: ${scale.pending.error}`);
 					const sub = (await directory()).find((q) => !q.capital);
 					quarter = sub?.id ?? '';
-					return sub?.status ?? 'waiting';
+					// It counts as active from its first sync: the capital gives it the extensions and launches it after that.
+					return `${sub?.status ?? 'waiting'}${scale.pending ? ', being set up' : ''}`;
 				},
-				{ message: 'the new quarter is registered and active', timeout: 20 * 60 * 1000, intervals: [5_000] }
+				{ message: 'the new quarter is active and set up', timeout: 20 * 60 * 1000, intervals: [5_000] }
 			)
 			.toBe('active');
 		const info = (await readOp({ ...realm, realm_backend: quarter }, 'realm_info')) as any;
@@ -481,18 +470,17 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 	});
 });
 
-// gos-as-a-service#58: the job turns "completed", and the portal shows "Visit Realm", only once the stand is built:
+// gos-as-a-service#58: the job turns "completed", and the portal links to the realm, only once the stand is built:
 // its frontend serves. A realm of its own, with a voucher of its own, so this test runs alone too.
 test('#58: a realm is live only after its frontend has finished uploading', async ({ page }) => {
 	expect((await redeemVoucher(testIdentity(0), G.live_voucher_code)).success, 'the voucher pays for one realm').toBe(true);
-	const id = await launchFromPortal(page, `${G.realm_name}-live`);
-	const visitRealm = page.getByRole('link', { name: /Visit Realm/ });
+	const id = await launchFromPortal(page, G.portal_url, `${G.realm_name}-live`, snap);
 	const deadline = Date.now() + 20 * 60 * 1000;
 	for (;;) {
 		// The job and the portal first, then the frontend: a frontend that serves by now was there before.
 		const current = await job(id);
 		if (current.status === 'failed') throw new Error(`deployment failed: ${current.error}`);
-		const live = current.status === 'completed' || (await visitRealm.isVisible());
+		const live = current.status === 'completed' || (await realmLink(page).isVisible());
 		if (live) {
 			expect(await frontendServes(current.frontend_canister_id), `job ${id} is live: its frontend serves`).toBe(true);
 		}
@@ -500,11 +488,11 @@ test('#58: a realm is live only after its frontend has finished uploading', asyn
 		if (Date.now() > deadline) throw new Error(`job ${id} did not complete`);
 		await page.waitForTimeout(1_000);
 	}
-	await expect(visitRealm, 'the portal shows the completed realm').toBeVisible({ timeout: 60_000 });
+	await expect(setupLink(page), 'the portal shows the completed realm').toBeVisible({ timeout: 60_000 });
 });
 
 async function ledgerSymbol(): Promise<string> {
-	const idl = ({ IDL }: { IDL: typeof import('@dfinity/candid').IDL }) =>
+	const idl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
 		IDL.Service({ icrc1_symbol: IDL.Func([], [IDL.Text], ['query']) });
 	const ledger = Actor.createActor<{ icrc1_symbol: () => Promise<string> }>(idl as never, {
 		agent: await agentAs(),
@@ -512,4 +500,3 @@ async function ledgerSymbol(): Promise<string> {
 	});
 	return ledger.icrc1_symbol();
 }
-

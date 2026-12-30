@@ -9,7 +9,7 @@ import json
 
 import pytest
 from ic.candid import Types
-from pic import Canister
+from pic import Canister, day
 
 DAY = 86400
 NS = 10**9
@@ -96,7 +96,7 @@ def realm(wasm_of, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     ok(realm, "realm_join", alice, nickname="Alice")
     ok(realm, "realm_join", bob, nickname="Bob")
     ok(realm, "department_create", ctl, department="Health")
@@ -219,7 +219,7 @@ def test_a_document_is_published_in_a_journal_and_its_confirmation_dates_the_pub
     at = realm.now()
     ok(realm, "dispatch_confirm", bob, dispatch=queued["id"], outcome={"Confirmed": {"at": at, "receipt": "bulletin 214"}})
     (publication,) = ok(realm, "document_get", None, query=True, document=doc)["document"]["publications"]
-    assert (publication["journal"], publication["ref"], publication["published_at"]) == ("gazette", "bulletin 214", at)
+    assert (publication["journal"], publication["ref"], publication["published_at"]) == ("gazette", "bulletin 214", day(at))
 
 
 def test_what_an_outside_body_says_is_entered_as_an_event_with_its_evidence(realm, people):

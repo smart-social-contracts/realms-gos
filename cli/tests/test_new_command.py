@@ -2,7 +2,9 @@
 
 import json
 import re
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Optional
 from unittest.mock import patch
 
 import pytest
@@ -20,6 +22,7 @@ from realms.cli.commands.new import (
     catalog_token_draft,
     catalog_token_symbol,
     default_catalog_symbol,
+    fetch_shared_token_catalog,
     _format_installer_job_failure,
     _list_runtime_extension_ids,
     _local_manifest_dependencies,
@@ -35,6 +38,7 @@ from realms.cli.commands.new import (
     ensure_founder_installed,
     format_stage_catalog,
     identity_refuse_message,
+    launch_realm,
     load_gaas_config,
     load_spec_file,
     merge_spec_and_flags,
@@ -81,6 +85,15 @@ def _merged(**overrides):
     }
     spec.update(overrides)
     return merge_spec_and_flags(spec, spec_dir=None)
+
+
+@contextmanager
+def invited_before(launch):
+    """The members' invite is made once, and before ``launch``."""
+    launched = []
+    with patch("realms.cli.commands.new.members_invite", side_effect=lambda *_: launched.append(launch.called)):
+        yield
+    assert launched == [False] and launch.called
 
 
 class TestSlugify:
@@ -426,7 +439,8 @@ class TestSetupSteps:
     """The founder's setup goes out as ``run`` operations: setup_step per group, then setup_launch."""
 
     @staticmethod
-    def _drive(branding: dict) -> list:
+    def _drive(branding: dict, state: Optional[dict] = None) -> list:
+        """The calls of the setup stage; ``state`` is what the realm answers to setup_state."""
         merged = _merged()
         merged["branding"] = branding
         calls: list = []
@@ -434,7 +448,7 @@ class TestSetupSteps:
         with patch(
             "realms.cli.commands.new.call_op",
             side_effect=lambda backend, name, args=None, **k: (
-                calls.append((name, args)) or {"ok": True}
+                calls.append((name, args)) or (state if state and name == "setup_state" else {"ok": True})
             ),
         ), patch(
             "realms.cli.commands.new._setup_state_has_token", return_value=True
@@ -463,13 +477,25 @@ class TestSetupSteps:
         assert self._steps(calls, "branding") == [{"step": "branding", "primary_color": "#123456"}]
         assert "not supported by this realm version" in capsys.readouterr().out
 
-    def test_branding_precedes_launch(self):
+    def test_the_launch_asks_nothing_and_decides_nothing_for_the_founder(self):
+        calls: list = []
+        with patch("realms.cli.commands.new.call_op",
+                   side_effect=lambda backend, name, args=None, **k: calls.append((name, args)) or {"ok": True}):
+            launch_realm("be-1", "test", "deployer")
+        assert calls == [("setup_launch", None)]
+
+    def test_the_setup_stage_leaves_the_launch_to_its_own_stage(self):
         names = [
             args["step"] if name == "setup_step" else name
             for name, args in self._drive({"primary": "#123456"})
         ]
-        assert names.index("branding") < names.index("setup_launch")
-        assert names[-1] == "setup_launch"
+        assert "branding" in names and "setup_launch" not in names
+
+    def test_the_launch_comes_after_everything_setup_can_do_and_before_the_members(self):
+        for stages in (GAAS_STAGES, STANDALONE_STAGES):
+            ids = [sid for sid, _title in stages]
+            assert ids.index("setup") < ids.index("co-admin") < ids.index("config") < ids.index("data")
+            assert ids.index("data") < ids.index("launch") < ids.index("members")
 
     def test_text_only_branding_goes_to_the_realm_step(self):
         calls = self._drive({"manifesto": "We build together."})
@@ -600,7 +626,6 @@ class TestIdentityClassification:
 
     def test_imported_ii_session_pem_is_not_refused(self):
         """Cloud agents import ``demo_identity1`` as a plaintext PEM + delegation."""
-        assert classify_identity("demo_identity1", pem_file_exists=True) == "unknown"
         assert classify_identity("demo_identity1", web_linked=False) == "unknown"
         assert classify_identity("demo_identity1", web_linked=True) == "web"
 
@@ -811,12 +836,13 @@ class TestDeployMode:
                 deploy_mode="standalone",
             )
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
     @patch("realms.cli.commands.new.register_co_admin_principal")
     @patch("realms.cli.commands.new.run_setup_stage")
-    @patch("realms.cli.commands.new.setup_already_complete", return_value=True)
+    @patch("realms.cli.commands.new.setup_already_complete", return_value=False)
     @patch("realms.cli.commands.new.apply_bootstrap_canister_config")
     @patch("realms.cli.commands.new.ensure_founder_installed")
     @patch(
@@ -827,10 +853,12 @@ class TestDeployMode:
         "realms.cli.commands.new.resolve_identity_principal",
         return_value="aaaaa-aaaaa-aaaaa-aaaaa-aaa",
     )
+    @patch("realms.cli.release_assets.latest_tag", return_value="v0.8.3")
     @patch("realms.cli.commands.new.assert_identity_is_ii_linked")
     def test_standalone_skips_credits_and_installer(
         self,
         _linked,
+        _latest,
         _principal,
         mock_deploy,
         mock_enter,
@@ -841,18 +869,21 @@ class TestDeployMode:
         _config,
         _data,
         _members,
+        _launch,
         capsys,
     ):
-        new_command(
-            spec_file=None,
-            identity="alice",
-            network="demo",
-            name="Acme Realm",
-            slug="acme",
-            codex="agora",
-            yes=True,
-            deploy_mode="standalone",
-        )
+        with invited_before(_launch):
+            new_command(
+                spec_file=None,
+                identity="alice",
+                network="demo",
+                name="Acme Realm",
+                slug="acme",
+                codex="agora",
+                yes=True,
+                members=2,
+                deploy_mode="standalone",
+            )
         mock_deploy.assert_called_once()
         mock_enter.assert_called_once()
         out = capsys.readouterr().out
@@ -880,6 +911,7 @@ class TestGaasFlow:
         )
         return str(path)
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -918,19 +950,22 @@ class TestGaasFlow:
         _runtime,
         _data,
         _members,
+        _launch,
         tmp_path: Path,
         capsys,
     ):
-        new_command(
-            spec_file=None,
-            identity="alice",
-            network="test",
-            name="Acme Realm",
-            slug="acme",
-            codex="agora",
-            yes=True,
-            gaas_config=self._gaas_config(tmp_path),
-        )
+        with invited_before(_launch):
+            new_command(
+                spec_file=None,
+                identity="alice",
+                network="test",
+                name="Acme Realm",
+                slug="acme",
+                codex="agora",
+                yes=True,
+                members=2,
+                gaas_config=self._gaas_config(tmp_path),
+            )
         mock_request.assert_called_once()
         manifest = mock_request.call_args[0][0]
         assert manifest["realm"]["codex"]["package"]["name"] == "agora"
@@ -942,6 +977,7 @@ class TestGaasFlow:
         assert "test.gos.earth/r/acme" in out
         assert "job-123" in out
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -978,6 +1014,7 @@ class TestGaasFlow:
         _runtime,
         _data,
         _members,
+        _launch,
         tmp_path: Path,
         capsys,
     ):
@@ -1056,7 +1093,7 @@ class TestFromStage:
         assert "REALMS" in DEFAULT_TOKEN_SYMBOLS and "RLM" in DEFAULT_TOKEN_SYMBOLS
         assert default_catalog_symbol(_CATALOG) == "REALMS"
         assert default_catalog_symbol({"RLM": {"ledger": "rrrrr-rr"}, "ckBTC": {"ledger": "b"}}) == "RLM"
-        assert default_catalog_symbol({"ckBTC": {"ledger": "bbbbb-bb"}}) == "ckBTC"
+        assert default_catalog_symbol({"ckETH": {"ledger": "bbbbb-bb"}}) is None  # real money unless it says otherwise
         assert default_catalog_symbol({}) is None
         assert catalog_token_draft("REALMS", _CATALOG) == {
             "symbol": "REALMS",
@@ -1079,33 +1116,98 @@ class TestFromStage:
         assert _unwrap_ok_json({"Ok": json.dumps(inner)}) == inner
         assert _unwrap_ok_json(inner) == inner
 
+    @patch("realms.cli.commands.new._require_checksum_checks")
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new._latest_version", return_value="0.9.6")
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_resolves_latest(self, mock_call, mock_latest):
+    def test_codex_install_resolves_latest(self, mock_call, mock_latest, mock_digest, _checks):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
-        raw = call_codex_install("be", "agora", None, "test", "alice")
+        raw = call_codex_install("be", "agora", None, "test", "alice", install_unlisted=True)  # no release list here
         assert raw["codex"] == "agora@0.9.6"
         mock_latest.assert_called_once_with("agora", "test", "alice")
-        assert mock_call.call_args[0][1:3] == ("codex_install", {"codex": "agora", "version": "0.9.6"})
+        mock_digest.assert_called_once_with("agora", "0.9.6", "test", "alice")
+        assert mock_call.call_args[0][1:3] == ("codex_install", {"codex": "agora", "version": "0.9.6",
+                                                                 "checksum": "sha256:" + "c" * 64})
 
+    @patch("realms.cli.commands.new._live_file_registry_id", return_value="reg")
+    def test_an_install_names_the_digest_of_what_the_registry_holds_and_says_so(self, _registry, capsys):
+        from realms.cli.commands import new
+        from realms.cli.package_digest import FROM_REGISTRY
+
+        with patch("realms.cli.package_digest.registry_package_digest", return_value="sha256:" + "d" * 64) as read:
+            assert new._registry_checksum("agora", "1.0.0", "test", "alice") == "sha256:" + "d" * 64
+        assert read.call_args[0][1] == "ext/agora/1.0.0"
+        assert FROM_REGISTRY in " ".join(capsys.readouterr().out.split())  # rich wraps the line
+
+    @patch("realms.cli.commands.new.call_op", return_value={"ok": True, "version": "v0.8.3-rc7"})
+    def test_on_a_realm_that_does_not_check_checksums_it_says_so_and_stops(self, _status):
+        from realms.cli.commands import new
+        from realms.cli.package_digest import UNCHECKED
+
+        with pytest.raises(StageError, match="does not check a package's checksum"):
+            new._require_checksum_checks("be", "test", "alice")
+        assert UNCHECKED.startswith("this realm's release does not check")
+
+    @patch("realms.cli.commands.new.call_op", return_value={"ok": True, "installs_by_checksum": True})
+    def test_a_realm_of_this_release_checks_them(self, _status):
+        from realms.cli.commands import new
+
+        new._require_checksum_checks("be", "test", "alice")
+
+    def test_realms_new_never_turns_marketplace_approval_off(self):
+        import inspect
+
+        from realms.cli.commands import new
+
+        assert "require_marketplace_approval" not in inspect.getsource(new)
+
+    @patch("realms.cli.commands.new._require_checksum_checks")
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_accepts_already_active(self, mock_call):
+    def test_codex_install_accepts_already_active(self, mock_call, _digest, _checks):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": False, "error": "agora@1.0.0 is already active"}
-        call_codex_install("be", "agora", "1.0.0", "test", "alice")
+        call_codex_install("be", "agora", "1.0.0", "test", "alice", install_unlisted=True)
         mock_call.return_value = {"ok": False, "error": "this realm runs codex API 2, not 1"}
         with pytest.raises(StageError):
-            call_codex_install("be", "agora", "1.0.0", "test", "alice")
+            call_codex_install("be", "agora", "1.0.0", "test", "alice", install_unlisted=True)
+
+    @patch("realms.cli.commands.new._require_checksum_checks")
+    @patch("realms.cli.commands.new._release_list", return_value=None)
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
+    @patch("realms.cli.commands.new._latest_version", return_value="0.9.6")
+    @patch("realms.cli.commands.new.call_op")
+    def test_without_a_release_list_it_installs_nothing_unless_local_or_told(self, mock_call, _latest, digest, _list,
+                                                                             _checks):
+        """A digest taken from what the registry holds vouches for nothing: on a network that is not local, a create
+        whose release lists no packages stops before it hashes or installs anything, unless --install-unlisted."""
+        from realms.cli.commands import new
+
+        mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
+        for network in ("ic", "staging", "https://icp-api.io", "http://localhost.example.com:8000",
+                        "http://127.0.0.1.example.com", "https://localhost@evil.example"):
+            with pytest.raises(StageError, match="lists no packages"):
+                new.call_codex_install("be", "agora", None, network, "alice")
+        assert not digest.called and not mock_call.called
+        with patch("realms.cli.commands.new._local_manifest_dependencies", return_value=["voting"]), \
+                patch("realms.cli.commands.new._list_runtime_extension_ids", return_value=[]):
+            with pytest.raises(StageError, match="--install-unlisted"):
+                new.preinstall_codex_dependencies("be", "agora", "ic", "alice")
+        assert not digest.called and not mock_call.called
+        for network, told in (("local", False), ("http://127.0.0.1:8000", False), ("http://localhost:4943", False),
+                              ("http://[::1]:8000", False), ("ic", True)):
+            new.call_codex_install("be", "agora", None, network, "alice", install_unlisted=told)
+        assert mock_call.call_count == 5 and digest.call_count == 5
 
 
 def test_new_help_lists_from_stage():
     result = runner.invoke(app, ["new", "--help"])
     assert result.exit_code == 0
     text = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
-    assert "from-stage" in text
+    assert "from-stage" in text and "install-unlisted" in text
 
 
 def _repo_root() -> Path:
@@ -1132,6 +1234,27 @@ def test_cli_and_wizard_carry_no_token_ledger_table():
         assert not re.search(r"['\"][a-z0-9]{5}(-[a-z0-9]{5}){3}-cai['\"]", text)
 
 
+def test_the_catalog_is_what_the_realm_offers_with_what_its_host_says_of_each_token():
+    def catalog(listed, shared):
+        with patch("realms.cli.commands.new.get_setup_state", return_value={"realm": {"shared_tokens_json": shared}}):
+            with patch("realms.cli.commands.new.call_op", return_value={"tokens": listed} if listed else {"ok": False}):
+                return fetch_shared_token_catalog("backend", "local", "me")
+
+    btc = {"symbol": "ckBTC", "ledger": "btc-ledger", "decimals": 8, "monetary": True}
+    usdc = {"symbol": "ckUSDC", "ledger": "usdc-ledger", "decimals": 6, "monetary": True}
+    alpha = [{**btc, "available": False}, {**usdc, "available": False}]
+    test = {"ledger": "test-ledger", "monetary": False}
+    offered = catalog(alpha, {"TEST": test, "BAD": "text", "OLD": {"ledger": "old", "available": False}})
+    assert offered == {"TEST": test} and default_catalog_symbol(offered) == "TEST"
+    assert catalog(alpha, {"ckUSDC": {"available": True}}) == {"ckUSDC": {**usdc, "available": True}}
+    assert catalog(alpha, "text") == {}
+
+    after = catalog([btc, usdc], {"TEST": test, "ckBTC": {"available": False}})
+    assert list(after) == ["ckUSDC", "TEST"] and default_catalog_symbol(after) == "TEST"
+    assert default_catalog_symbol(catalog([btc, usdc], {})) is None  # real money is never chosen unasked
+    assert catalog(None, {"RLM": {"ledger": "rlm-ledger"}}) == {"RLM": {"ledger": "rlm-ledger"}}
+
+
 def test_local_manifest_dependencies_lists_syntropia_extensions():
     deps = _local_manifest_dependencies("syntropia")
     assert "access_manager" in deps
@@ -1139,8 +1262,9 @@ def test_local_manifest_dependencies_lists_syntropia_extensions():
     assert deps[-1] == "syntropia"
 
 
-def test_parse_jsonish_unwraps_dfx_text_json_string():
-    raw = json.dumps(json.dumps({"success": True, "status": "setup", "creator": None}))
+def test_parse_jsonish_reads_the_json_of_a_text_reply():
+    # As icp prints a one-text reply.
+    raw = '(\n  "{\\"success\\": true, \\"status\\": \\"setup\\", \\"creator\\": null}",\n)'
     parsed = _parse_jsonish(raw)
     assert parsed["success"] is True
     assert parsed["status"] == "setup"

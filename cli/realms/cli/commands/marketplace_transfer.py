@@ -2,9 +2,11 @@
 
 Without ids it moves every listing the signer owns (``get_my_*``). With
 ``--extensions`` / ``--codices`` / ``--assistants`` it moves just those, which is
-also how a controller moves listings it does not own. The canister's
-``transfer_listing`` enforces owner-or-controller and keeps each listing's
-version and review state.
+also how an admin moves listings it does not own. The canister's
+``transfer_listing`` keeps each listing's version and review state. An admin's
+call hands the listing over at once; an owner's offers it, and it changes hands
+when the recipient accepts it with ``realms marketplace accept-transfer``,
+signed by its own key and holding a developer licence.
 """
 
 from __future__ import annotations
@@ -54,23 +56,28 @@ def owned_ids(marketplace: str, network: str, identity: Optional[str], call=_dfx
 
 
 def transfer_listings(items: Iterable[tuple[str, str]], *, marketplace: str, to: str, network: str,
-                      identity: Optional[str], call=_dfx_call) -> tuple[int, int]:
-    ok = failed = 0
+                      identity: Optional[str], call=_dfx_call, method: str = "transfer_listing") -> tuple[int, int, int]:
+    """Call ``method`` (transfer_listing, or accept_listing_transfer without ``to``) for each item. Returns (handed
+    over, offered, failed)."""
+    ok = offered = failed = 0
     table = Table(title=f"Transfer to {to} on {marketplace} ({network})")
     table.add_column("kind")
     table.add_column("id")
     table.add_column("result")
     for kind, item_id in items:
-        args = f"({candid_text(kind)}, {candid_text(item_id)}, {candid_text(to)})"
-        raw = call(marketplace, "transfer_listing", args, network, identity, raise_on_error=False)
+        args = (f"({candid_text(kind)}, {candid_text(item_id)}, {candid_text(to)})" if method == "transfer_listing"
+                else f"({candid_text(kind)}, {candid_text(item_id)})")
+        raw = call(marketplace, method, args, network, identity, raise_on_error=False)
         done, msg = parse_generic_result(str(raw))
         table.add_row(kind, item_id, f"[green]{msg}[/green]" if done else f"[red]{msg}[/red]")
-        if done:
-            ok += 1
-        else:
+        if not done:
             failed += 1
+        elif msg.startswith("offered"):
+            offered += 1
+        else:
+            ok += 1
     console.print(table)
-    return ok, failed
+    return ok, offered, failed
 
 
 def _ids(csv: str) -> list[str]:
@@ -90,8 +97,31 @@ def marketplace_transfer_command(marketplace: str, to: str, network: str, identi
     if not items:
         console.print("[yellow]the signer owns no listings on this marketplace; name them with --extensions/--codices/--assistants[/yellow]")
         raise typer.Exit(code=1)
-    ok, failed = transfer_listings(items, marketplace=marketplace, to=to, network=network, identity=identity, call=call)
+    ok, offered, failed = transfer_listings(items, marketplace=marketplace, to=to, network=network,
+                                            identity=identity, call=call)
     if failed:
-        console.print(f"[red]{failed} listing(s) failed, {ok} transferred[/red]")
+        console.print(f"[red]{failed} listing(s) failed, {ok} transferred, {offered} offered[/red]")
         raise typer.Exit(code=1)
-    console.print(f"[green]{ok} listing(s) now owned by {to}[/green]")
+    if ok:
+        console.print(f"[green]{ok} listing(s) now owned by {to}[/green]")
+    if offered:
+        console.print(f"[yellow]{offered} listing(s) offered to {to}: they change hands when {to} accepts them, "
+                      f"within 30 days: realms marketplace accept-transfer -m {marketplace} -n {network} "
+                      f"--identity <{to}'s key> --extensions … --codices … --assistants …[/yellow]")
+
+
+def marketplace_accept_transfer_command(marketplace: str, network: str, identity: Optional[str],
+                                        extensions: str = "", codices: str = "", assistants: str = "",
+                                        call=_dfx_call) -> None:
+    """Take over the listings offered to the signer (accept_listing_transfer)."""
+    items = [("ext", i) for i in _ids(extensions)] + [("codex", i) for i in _ids(codices)] \
+        + [("assistant", i) for i in _ids(assistants)]
+    if not items:
+        console.print("[red]name the listings offered to you with --extensions/--codices/--assistants[/red]")
+        raise typer.Exit(code=2)
+    ok, _offered, failed = transfer_listings(items, marketplace=marketplace, to="", network=network,
+                                             identity=identity, call=call, method="accept_listing_transfer")
+    if failed:
+        console.print(f"[red]{failed} listing(s) not taken over, {ok} taken over[/red]")
+        raise typer.Exit(code=1)
+    console.print(f"[green]{ok} listing(s) now owned by the signer[/green]")

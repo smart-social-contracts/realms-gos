@@ -12,8 +12,9 @@
 //
 // The tests share one parcel after the other and run in this order.
 import { expect, test, type Page } from '@playwright/test';
-import { Ed25519KeyIdentity } from '@dfinity/identity';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { openExtension, type ExtensionPage } from './fixtures/extension';
+import { expectDone } from './fixtures/ops';
 import {
 	founderIdentity,
 	loadRealm,
@@ -106,7 +107,7 @@ type Reply = Record<string, unknown>;
 /** Calls `op` as `who` and expects the realm to have done it. */
 async function done(op: string, args: Record<string, unknown>, who: Ed25519KeyIdentity) {
 	const reply: Reply = await runOp(realm, op, args, who);
-	expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+	expectDone(op, reply);
 	return reply;
 }
 
@@ -162,7 +163,7 @@ async function moveParcel(app: ExtensionPage, id: string, to: string, order: str
 }
 
 // What the journey goes through, one test after the other.
-let communityCourt: string;
+let districtCourt: string;
 let judgeSeat: string;
 let parcel: string;
 let bystander: string;
@@ -181,16 +182,16 @@ const square: Parcel = {
 
 test.describe.configure({ mode: 'serial' });
 
-test('the neighbour and a judge of the community court join the realm', async () => {
-	await done('realm_join', {}, neighbour);
-	await done('realm_join', {}, judge);
+test('the neighbour and a judge of the district court join the realm', async () => {
+	await done('realm_join', { code: realm.invite_code }, neighbour);
+	await done('realm_join', { code: realm.invite_code }, judge);
 	await done('role_assign', { user: principal(judge), profile: 'justice.judge' }, founder());
-	communityCourt = (await rows<Court>('Court')).find((c) => c.name === 'Community Court')!.id;
-	expect(communityCourt, 'the codex seeded the community court').toBeTruthy();
-	await done('judge_appoint', { user: principal(judge), court: communityCourt }, founder());
+	districtCourt = (await rows<Court>('Court')).find((c) => c.name === 'District Court')!.id;
+	expect(districtCourt, 'the codex seeded the district court').toBeTruthy();
+	await done('judge_appoint', { user: principal(judge), court: districtCourt }, founder());
 
 	const seat = (await rows<Judge>('Judge')).find(
-		(j) => j.user === principal(judge) && j.court === communityCourt && j.status === 'active'
+		(j) => j.user === principal(judge) && j.court === districtCourt && j.status === 'active'
 	);
 	expect(seat, 'the judge holds an active seat').toBeDefined();
 	judgeSeat = seat!.id;
@@ -340,11 +341,11 @@ test('the neighbour files a dispute about the parcel', async () => {
 });
 
 test('the administrator accepts the dispute and assigns the judge', async () => {
-	caseId = (await done('dispute_accept', { dispute, court: communityCourt }, founder()))
+	caseId = (await done('dispute_accept', { dispute, court: districtCourt }, founder()))
 		.case as string;
 	await done('case_assign', { case: caseId, judge: judgeSeat }, founder());
 	expect(await row<Case>('Case', caseId)).toMatchObject({
-		court: communityCourt,
+		court: districtCourt,
 		status: 'assigned'
 	});
 });

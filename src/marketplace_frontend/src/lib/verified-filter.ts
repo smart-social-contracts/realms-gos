@@ -68,3 +68,13 @@ export function paginateList<T>(
 export function isMarketplaceVerified(status: string | null | undefined): boolean {
   return status === 'verified';
 }
+
+/**
+ * The status a listing's badge shows: "verified" only while the registry's approval of the version on offer still holds
+ * for the files it has (``approved``, from get_namespace_approval), which any later upload to that namespace ends. A
+ * stored "verified" whose approval has ended, or is not known (not read yet, or the read failed), shows as not verified;
+ * the other statuses show as stored.
+ */
+export function shownVerification(stored: string, approved: boolean | null): string {
+  return stored === 'verified' && approved !== true ? 'unverified' : stored;
+}

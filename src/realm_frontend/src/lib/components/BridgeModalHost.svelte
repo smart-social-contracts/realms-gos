@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
+	import { _ } from 'svelte-i18n';
 	import type { Attachment } from 'svelte/attachments';
 	import {
 		bridgeModalRequest,
@@ -58,6 +59,12 @@
 			transition:scale={{ duration: 150, start: 0.97, easing: cubicOut }}
 		>
 			<div class="px-6 pt-6 pb-2">
+				{#if $bridgeModalRequest.from}
+					<!-- An extension's dialog says whose it is: it is not the realm asking. -->
+					<p class="bridge-modal-from mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+						{$_('extension_dialog.from', { values: { extension: $bridgeModalRequest.from } })}
+					</p>
+				{/if}
 				<div class="flex items-start justify-between gap-4">
 					<h3
 						id="bridge-modal-title"

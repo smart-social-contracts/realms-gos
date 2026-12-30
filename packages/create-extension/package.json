@@ -1,6 +1,6 @@
 {
   "name": "@realmsgos/create-extension",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Scaffold a sandboxed Realms extension project (npm create @realmsgos/extension)",
   "type": "module",
   "bin": {

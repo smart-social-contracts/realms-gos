@@ -6,7 +6,7 @@ about five minutes once the tools are installed.
 ## Prerequisites
 
 - Python 3.8+ and [pipx](https://pipx.pypa.io/)
-- Node.js 20+ with npm (it builds extension UIs, and `realms local` installs
+- Node.js 22+ with npm (it builds extension UIs, and `realms local` installs
   [icp-cli](https://github.com/dfinity/icp-cli) through npm the first time)
 
 Install the CLI. The PyPI package is `realms-gos`; the `realms` package is unrelated.
@@ -17,6 +17,31 @@ realms --version
 ```
 
 To work on the CLI itself, use `pip install -e cli` from a clone instead.
+
+## The short way
+
+```bash
+realms local start --codex agora
+```
+
+This starts a realm, publishes the codex and the extensions it needs, launches the realm with it, and prints the
+address and an invitation code that makes you an administrator: it joins one person, within 24 hours, and is made
+while the realm is still in setup. Under `dominion` and `syntropia`, which have no administrators, it makes you a member.
+Use the id of any [first-party codex](https://github.com/smart-social-contracts/realms-codices) (`agora`, `dominion`,
+`syntropia`), in the version the release has, or the folder of a codex of yours. `realms local invite` makes another code, and
+`realms local stop` stops the realm and discards its data. The first start takes longer: it builds the
+extensions' pages.
+
+To sign in, the local Internet Identity asks for a *seed index* instead of a passkey: any number, which stands for one
+person. Create the identity the first time, and sign in with the same number later.
+
+The realm's founder is the local identity, which controls the local canisters. To name another, such as a test login of
+the test variant (`?ti=0`): `realms local start --codex agora --founder <principal>`. A realm starts with its founder,
+who decides alone, before the launch and after it, until a codex or the realm says otherwise; the first-party codices
+put what the whole realm decides to a vote: of its members in `agora` and `syntropia`, of its Government in `dominion`.
+After the launch, `realms local invite` asks the realm, which decides by its own rules; it says so when that takes a vote.
+
+The rest of this page does it step by step, as you do when you write your own packages.
 
 ## 1. Start a local realm
 
@@ -83,12 +108,16 @@ The CLI picks `read` (query) or `run` (update) for you, from `ops_list`.
 realms local status          # prints the realm URL and canister ids
 ```
 
-Open the URL and sign in with the local Internet Identity. To make your browser login an admin,
-copy its principal and run:
+Open the URL and sign in with the local Internet Identity. `realms local invite` prints a code to join as an
+administrator with, where the codex has administrators. To make someone who has joined already an admin, copy their principal and run:
 
 ```bash
 realms local add-admin <principal>
 ```
+
+The frontends sign in with `@icp-sdk/auth`, which needs an Internet Identity with revocable
+sessions (II release-2026-09-11 or later). icp-cli's built-in one (`ii: true`), which `realms
+local`, `realms mundus` and the e2e scripts use, has them.
 
 ## 5. Iterate
 

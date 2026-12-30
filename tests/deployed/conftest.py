@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import os
 import shutil
@@ -25,13 +26,19 @@ def principal(name):
 
 @pytest.fixture(scope="session")
 def wasm_of(tmp_path_factory):
-    """The realm wasm of a build variant, packed once. Packing rewrites .basilisk in place, so each is copied aside."""
-    built = {}
+    """The realm wasm of a build variant, packed once, also for the workers of pytest-xdist. Packing rewrites .basilisk
+    in place, so one packs at a time and each wasm is copied aside."""
+    shared = tmp_path_factory.getbasetemp()
+    if "PYTEST_XDIST_WORKER" in os.environ:
+        shared = shared.parent
 
-    def get(variant):
-        if variant not in built:
-            built[variant] = shutil.copy(pack(variant=variant), tmp_path_factory.mktemp(variant) / "realm_backend.wasm")
-        return built[variant]
+    def get(variant, version=None):
+        built = shared / f"realm_backend-{variant}-{version}.wasm"
+        with open(shared / "pack.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not built.exists():
+                shutil.copy(pack(version=version, variant=variant), built)
+        return str(built)
 
     return get
 
@@ -50,6 +57,17 @@ def people():
 def costs():
     """Where tests report the instructions something cost; the session ends with the table of them."""
     return COSTS
+
+
+def pytest_sessionfinish(session):
+    if hasattr(session.config, "workeroutput"):
+        session.config.workeroutput["costs"] = COSTS.samples
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node):
+    for what, counts in getattr(node, "workeroutput", {}).get("costs", {}).items():
+        COSTS.samples.setdefault(what, []).extend(counts)
 
 
 def pytest_terminal_summary(terminalreporter):

@@ -34,14 +34,14 @@ DEFAULT_THRESHOLD_TC = 0.5  # top up when below 0.5T
 DEFAULT_TOPUP_TC = 1.0      # top up with 1T
 
 
-def run_dfx(args: list[str], network: str) -> str:
-    """Run a dfx command and return stdout."""
-    cmd = ["dfx"] + args
+def run_icp(args: list[str], network: str) -> str:
+    """Run an icp command and return stdout."""
+    cmd = ["icp"] + args
     if network and network != "local":
-        cmd += ["--network", network]
+        cmd += ["-n", "ic"]  # every non-local network is on mainnet
     result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
     if result.returncode != 0:
-        print(f"WARNING: dfx command failed: {' '.join(cmd)}", file=sys.stderr)
+        print(f"WARNING: icp command failed: {' '.join(cmd)}", file=sys.stderr)
         print(f"  stderr: {result.stderr.strip()}", file=sys.stderr)
         return ""
     return result.stdout.strip()
@@ -55,8 +55,8 @@ def get_registry_canister_id(network: str) -> str:
         reg = data.get("realm_registry_backend", {})
         if network in reg:
             return reg[network]
-    # Fallback: try dfx
-    return run_dfx(["canister", "id", "realm_registry_backend"], network)
+    # Fallback: a project that declares the registry
+    return run_icp(["canister", "status", "realm_registry_backend", "--id-only"], network)
 
 
 def parse_candid_realms(raw: str) -> list[dict]:
@@ -98,7 +98,7 @@ def query_registered_realms(network: str) -> list[dict]:
         return []
 
     print(f"Querying registry canister {registry_id} on {network}...")
-    raw = run_dfx(["canister", "call", registry_id, "list_realms"], network)
+    raw = run_icp(["canister", "call", registry_id, "list_realms", "()"], network)
     if not raw:
         print("WARNING: list_realms returned empty result", file=sys.stderr)
         return []
@@ -196,7 +196,7 @@ def generate_csv(
     print(f"  3. Click 'Add Canister' dropdown → 'CSV Upload'")
     print(f"  4. Upload the CSV")
     print(f"  5. For each canister, add the CycleOps Balance Checker as a controller:")
-    print(f"     dfx canister update-settings <CANISTER_ID> --add-controller <BALANCE_CHECKER_ID> --network <network>")
+    print(f"     icp canister settings update <CANISTER_ID> --add-controller <BALANCE_CHECKER_ID> -n ic")
 
 
 def main():
@@ -225,7 +225,7 @@ def main():
     infra = get_infrastructure_canisters(args.network)
 
     if not realms and not infra:
-        print("ERROR: No canisters found. Check your network and dfx identity.", file=sys.stderr)
+        print("ERROR: No canisters found. Check your network and icp identity.", file=sys.stderr)
         sys.exit(1)
 
     generate_csv(realms, infra, args.output, args.threshold, args.topup)

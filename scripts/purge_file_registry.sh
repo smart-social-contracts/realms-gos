@@ -43,14 +43,14 @@ echo ""
 
 # Step 1: Get current stats
 echo "Current registry stats:"
-dfx canister call "$CANISTER_ID" get_stats '()' --query --network "$NETWORK"
+icp canister call "$CANISTER_ID" get_stats '()' --query -n ic
 echo ""
 
 # Step 2: Dry run
 echo "Running dry run..."
-DRY_RESULT=$(dfx canister call "$CANISTER_ID" purge_old_versions \
+DRY_RESULT=$(icp canister call "$CANISTER_ID" purge_old_versions \
   "(\"{ \\\"keep\\\": $KEEP, \\\"dry_run\\\": true }\")" \
-  --network "$NETWORK" 2>&1)
+  -n ic 2>&1)
 
 echo "$DRY_RESULT"
 echo ""
@@ -121,12 +121,12 @@ fi
 
 echo ""
 echo "Executing purge..."
-dfx canister call "$CANISTER_ID" purge_old_versions \
+icp canister call "$CANISTER_ID" purge_old_versions \
   "(\"{ \\\"keep\\\": $KEEP, \\\"dry_run\\\": false }\")" \
-  --network "$NETWORK"
+  -n ic
 
 echo ""
 echo "Updated registry stats:"
-dfx canister call "$CANISTER_ID" get_stats '()' --query --network "$NETWORK"
+icp canister call "$CANISTER_ID" get_stats '()' --query -n ic
 echo ""
 echo "Done."

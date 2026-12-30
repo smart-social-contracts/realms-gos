@@ -223,7 +223,6 @@ function doSearch() {
   }
   .verified-toggle { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-muted); font-size: 0.85rem; }
   .cat-filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
-  .cat-filter .filter-label { font-size: 0.8rem; color: var(--text-faint); align-self: center; }
   .cat-filter button {
     background: var(--surface); border: 1px solid var(--border); color: var(--text-muted);
     padding: 0.35rem 0.8rem; border-radius: 999px; font-size: 0.8rem; text-transform: capitalize;

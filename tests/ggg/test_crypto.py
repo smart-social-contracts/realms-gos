@@ -65,6 +65,24 @@ def test_key_scopes_decide_who_grants():
     assert ok("crypto_access", "alice", scope="user:alice:private")["principals"] == ["alice"]
 
 
+def test_the_keys_of_a_document_take_the_documents_own_permission_at_its_key_scope():
+    """A seat in the document's department makes its holder a manager of the department's key scopes, but the key scope
+    of a document takes document.manage too, as document_share and document_revoke do."""
+    depts = health()
+    world.seat("health.porter", "dana", depts["Health"])  # Health's staff, without document.manage
+    doc = ok("document_store", "carla", department="Health", keys={"dr-ana": "env:ana"}, **REPORT)["document"]
+    scope = f"dept:Health:doc:{doc}"
+    for name, args in (("crypto_grant", {"keys": {"dana": "env:d", "dr-ana": "junk"}}),
+                       ("crypto_revoke", {"principals": ["dr-ana"]}), ("crypto_access", {})):
+        refused = call(name, "dana", scope=scope, **args)
+        assert refused["kind"] == "forbidden" and "document.manage" in refused["error"], refused
+    assert KeyEnvelope[f"{scope}|dr-ana"].wrapped_dek == "env:ana" and KeyEnvelope[f"{scope}|dana"] is None
+    ok("crypto_grant", "carla", scope=scope, keys={"bob": "env:b"})
+    assert ok("crypto_access", "carla", scope=scope)["principals"] == ["dr-ana", "bob"]
+    ok("crypto_revoke", "carla", scope=scope, principals=["bob"])
+    ok("crypto_grant", "dana", scope="dept:Health:roster", keys={"bob": "env:b"})  # the department's other scopes
+
+
 def test_scopes_holders_and_documents_are_listed_a_page_at_a_time():
     health()
     docs = [ok("document_store", "carla", department="Health", keys={"bob": f"env:{i}"}, **REPORT)["document"]
@@ -234,3 +252,87 @@ def test_on_staff_finds_the_staff_of_a_department_from_the_seats_of_the_reader()
         assert crypto.on_staff("Health", principal) == (principal in crypto.managers("dept:Health")), principal
     assert crypto.on_staff("Health", "carla") and crypto.on_staff("Health", "dana")
     assert not crypto.on_staff("Health", "bob") and not crypto.on_staff("Health", "mallory")
+
+
+# ---- what the realm pays for a key
+
+
+def derive(who="dr-ana"):
+    return call("crypto_derive_key", who, transport_public_key="beef")
+
+
+def test_a_member_has_their_key_derived_up_to_the_days_limit_and_again_the_next_day():
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    for _ in range(crypto.KEYS_A_DAY):
+        assert derive()["ok"]
+    refused = derive()
+    assert refused["kind"] == "unavailable" and f"at most {crypto.KEYS_A_DAY} times a day" in refused["error"]
+    assert derive("alice")["ok"]  # another member's own count
+    paid = [c for c in fake_chain.state["attached"] if c[1] == "vetkd_derive_key"]
+    assert len(paid) == crypto.KEYS_A_DAY + 1
+    fake_chain.state["now"] += crypto.DAY
+    assert derive()["ok"]
+
+
+def test_the_members_have_their_keys_derived_up_to_the_realms_limit_a_day_together_and_again_the_next_day(monkeypatch):
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    monkeypatch.setattr(crypto, "KEYS_A_DAY_IN_ALL", 4)
+    for who in ("alice", "bob", "dana", "carla"):
+        assert derive(who)["ok"]
+    refused = derive("mallory")  # her first key of the day
+    assert refused["kind"] == "unavailable" and "at most 4 keys a day for all its members" in refused["error"]
+    assert len([c for c in fake_chain.state["attached"] if c[1] == "vetkd_derive_key"]) == 4
+    assert "mallory" not in crypto.derived["by"]
+    fake_chain.state["now"] += crypto.DAY
+    assert derive("mallory")["ok"]
+
+
+def test_past_half_of_the_days_keys_a_member_who_had_a_few_waits_and_the_others_still_have_theirs(monkeypatch):
+    """Once the members had half of the day's keys together, a member who had KEYS_A_DAY_PAST_HALF today is refused
+    until tomorrow, and the other half stays for those who had fewer."""
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    monkeypatch.setattr(crypto, "KEYS_A_DAY_IN_ALL", 10)
+    for _ in range(5):  # alice alone has half of the day's ten
+        assert derive("alice")["ok"]
+    refused = derive("alice")
+    assert refused["kind"] == "unavailable" and "kept for those who had fewer than 3" in refused["error"]
+    for _ in range(3):
+        assert derive("bob")["ok"]
+    assert derive("bob")["kind"] == "unavailable"
+    assert derive("dana")["ok"] and derive("carla")["ok"]
+    fake_chain.state["now"] += crypto.DAY
+    assert derive("alice")["ok"]
+
+
+def test_no_key_is_derived_while_the_realm_is_short_of_cycles():
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    fake_chain.state["balance"] = crypto.KEY_FLOOR - 1
+    refused = derive()
+    assert refused["kind"] == "unavailable" and "short of cycles" in refused["error"]
+    assert not [c for c in fake_chain.state["attached"] if c[1] == "vetkd_derive_key"]
+    fake_chain.state["balance"] = crypto.KEY_FLOOR
+    assert derive()["ok"]
+
+
+def test_a_transport_key_that_cannot_be_sent_is_not_counted():
+    from api import crypto
+
+    world.build()
+    assert "hex" in derive_with("zz")["error"]
+    assert crypto.derived["by"].get("dr-ana", 0) == 0
+
+
+def derive_with(transport):
+    return call("crypto_derive_key", "dr-ana", transport_public_key=transport)

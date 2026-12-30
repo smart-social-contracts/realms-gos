@@ -7,13 +7,22 @@ import json
 from core import chain
 from core import sandbox
 from core import surrogates
-from core.db import Conflict, Fail, first, next_id
+from core.db import Conflict, Fail, each, latest, next_id
 from ggg import ChapterSource, InstallJob, Realm
 
 MAX_CHAPTER = 256 * 1024  # bytes (§7)
 # The replica counts a reply's headers and its framing against max_response_bytes, not only its body: room for them,
 # so that a chapter of exactly 256 KB arrives. The body itself is held to the limit (``decoded``).
 HEADROOM = 8 * 1024
+# The characters a screen does not show as what they are, which no chapter or calendar holds, as
+# realms.legislation.subset.HIDDEN_CHARACTERS lists them and says why. Written here too because the realm compiles the
+# library only when an install checks a change list (a test keeps them equal).
+HIDDEN_CHARACTERS = frozenset(map(chr, (
+    *range(0x00, 0x09), *range(0x0B, 0x20), *range(0x7F, 0xA0),  # control characters, but \t and \n
+    0x2028, 0x2029,  # line and paragraph separators
+    0x00AD, 0x180E, 0x200B, *range(0x2060, 0x2065), 0xFEFF, *range(0xE0000, 0xE0080),  # invisible format characters
+    0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A),  # bidirectional controls
+)))  # fmt: skip
 
 
 def canonical(value):
@@ -36,14 +45,26 @@ def codex_id(layers, layer_paths, chapters):
 
 
 def store_chapter(sha256, text):
-    """Keep ``text`` under ``sha256``, once. Refused: a text above 256 KB, and a text that is not the one ``sha256``
-    names."""
+    """Keep the text of a chapter or of a ``calendar.json`` under ``sha256``, as ``store_text`` does. Refused besides: a
+    text that holds a character that does not show as what it is (HIDDEN_CHARACTERS), which no chapter or calendar
+    holds."""
+    if not HIDDEN_CHARACTERS.isdisjoint(text):
+        char = next(char for char in text if char in HIDDEN_CHARACTERS)
+        named, hint = (", a carriage return,", "; its lines end with \\n alone, not \\r\\n") if char == "\r" else (",", "")
+        raise Fail(f"{sha256} holds U+{ord(char):04X}{named} which does not show as what it is: no chapter or calendar "
+                   f"holds one{hint}")
+    return store_text(sha256, text)
+
+
+def store_text(sha256, text):
+    """Keep ``text``, a change list or a text ``store_chapter`` checked, under ``sha256``, once. Refused: a text above
+    256 KB, and a text that is not the one ``sha256`` names."""
     if len(text.encode()) > MAX_CHAPTER:
         raise Fail(f"{sha256} is above {MAX_CHAPTER // 1024} KB")
     found = checksum(text)
     if found != sha256:
         raise Fail(f"the text is {found}, not {sha256}")
-    return ChapterSource[sha256] or ChapterSource(sha256=sha256, source=text)
+    return ChapterSource["sha256", sha256] or ChapterSource(sha256=sha256, source=text)
 
 
 def own_source():
@@ -73,15 +94,27 @@ def remember_in_force(at):
     row.manifest_data = data
 
 
+def of_extension(job):
+    """Whether ``job`` installs an extension (``extension_install``), not a codex."""
+    return "extension" in job.change_list
+
+
 def live_job():
-    """The install job that is running or paused, if there is one."""
-    return first(InstallJob, "status", "running") or first(InstallJob, "status", "paused")
+    """The codex's install job that is running or paused, if there is one. An extension's job holds no place: several
+    run at once, and beside a codex's."""
+    return next((job for status in ("running", "paused") for job in each(InstallJob, "status", status)
+                 if not of_extension(job)), None)
+
+
+def newest_job():
+    """The latest install job of a codex, among the last hundred jobs."""
+    return next((job for job in latest(InstallJob) if not of_extension(job)), None)
 
 
 def start_job(proposal, change_list):
-    """Begin the install of ``change_list`` (``{url, checksum}``) for ``proposal``. Refused while another job is
+    """Begin the install of ``change_list`` (``{url, checksum}``) for ``proposal``. A codex's is refused while another is
     running or paused (a paused one waits for an admin, a staged one for its switch time, §9.2)."""
-    if live_job() is not None:
+    if "extension" not in change_list and live_job() is not None:
         raise Conflict("an install is running")
     return InstallJob(id=next_id(InstallJob, "J"), proposal=proposal, change_list=change_list, started_at=chain.now())
 

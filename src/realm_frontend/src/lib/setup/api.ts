@@ -3,19 +3,22 @@ import { read, run, must, type Reply } from '$lib/realm';
 import {
 	getExtensionManifest,
 	getFileRegistryCanisterIds,
-	listRegistryCodices,
-	listRegistryExtensions
+	getReleaseListText,
+	latestVersions,
+	listRegistryCodices
 } from '$lib/file-registry-client';
 import coreExtensions from '../../../../../core-extensions.json';
-import { lookupLedgerSymbol } from './ledgerSymbol';
+import { lookupLedgerDecimals, lookupLedgerSymbol } from './ledgerSymbol';
 import { catalogTokenOptions, configureTokenPayload, type SharedTokenOption } from './sharedTokens';
-import { LAUNCH_PHASES } from './wizardLogic';
+import { LAUNCH_PHASES, declaredVoting, type DeclaredVoting } from './wizardLogic';
+import { bareVersion, listedForInstall, readLock, type ReleaseList } from './releaseList';
 import type {
 	AvailableCodex,
 	SetupActionResult,
 	SetupDraft,
 	SetupDraftPartial,
 	SetupDraftSaveResult,
+	SetupLanguages,
 	SetupLaunchResult,
 	SetupLaunchState,
 	SetupState
@@ -50,6 +53,10 @@ function actionResult(reply: Reply, extra: Partial<SetupActionResult> = {}): Set
 }
 
 // ── The wizard draft: kept in this browser, applied to the realm at launch ──
+//
+// The branding images are the exception: the realm takes them when the founder saves them, and this browser keeps them
+// only as a cache. Its storage is per origin (the realm's own, or the portal's frame, which Chrome partitions) and holds
+// about 5 MB, so the launch may run where it has none: the realm still has them.
 
 type StoredDraft = { draft: SetupDraft; assets: { logo?: string; background?: string } };
 
@@ -66,27 +73,53 @@ function loadDraft(): StoredDraft {
 	}
 }
 
+/** Give the realm the images this browser does not know it has yet; a refusal (setup.IMAGE_MAX) comes back as is. */
+async function sendBrandingImages(
+	images: { logo?: string; background?: string },
+	cached: StoredDraft['assets']
+): Promise<Reply | null> {
+	const values = {
+		logo_url: images.logo !== cached.logo ? images.logo : undefined,
+		background_image_url: images.background !== cached.background ? images.background : undefined
+	};
+	if (values.logo_url === undefined && values.background_image_url === undefined) return null;
+	return setupRun('setup_step', { step: 'branding', ...values });
+}
+
+/** Keep the draft in this browser, with the images if they fit (the realm has them either way). Throws when even the
+ * draft alone does not fit. */
+function storeDraft({ draft, assets }: StoredDraft): void {
+	try {
+		localStorage.setItem(draftKey(), JSON.stringify({ draft, assets }));
+	} catch {
+		localStorage.setItem(draftKey(), JSON.stringify({ draft, assets: {} }));
+	}
+}
+
 export async function saveSetupDraft(partial: SetupDraftPartial): Promise<SetupDraftSaveResult> {
-	const { draft, assets } = loadDraft();
 	const { branding, ...rest } = partial;
+	const images = { logo: branding?.logo_data_url, background: branding?.background_data_url };
+	const sent = await sendBrandingImages(images, loadDraft().assets);
+	if (sent && !sent.ok) return { success: false, error: sent.error };
+	// Read the draft after the send, which can take seconds: a save made meanwhile is kept, not overwritten.
+	const { draft, assets } = loadDraft();
 	const next: SetupDraft = { ...draft, ...(rest as SetupDraft) };
 	if (branding) {
 		const markers = { ...(draft.branding ?? {}) };
-		if (branding.logo_data_url !== undefined) {
-			assets.logo = branding.logo_data_url;
-			Object.assign(markers, { logo: true, logo_size: branding.logo_data_url.length });
-		}
-		if (branding.background_data_url !== undefined) {
-			assets.background = branding.background_data_url;
-			Object.assign(markers, { background: true, background_size: branding.background_data_url.length });
+		if (images.logo !== undefined) Object.assign(markers, { logo: true, logo_size: images.logo.length });
+		if (images.background !== undefined) {
+			Object.assign(markers, { background: true, background_size: images.background.length });
 		}
 		if (branding.colors) markers.colors = branding.colors;
 		next.branding = markers;
 	}
+	if (images.logo !== undefined) assets.logo = images.logo;
+	if (images.background !== undefined) assets.background = images.background;
 	try {
-		localStorage.setItem(draftKey(), JSON.stringify({ draft: next, assets }));
+		storeDraft({ draft: next, assets });
 	} catch (err) {
-		return { success: false, error: err instanceof Error ? err.message : 'Could not save the draft' };
+		const reason = err instanceof Error ? err.message : String(err);
+		return { success: false, error: `This browser could not keep the setup draft: ${reason}` };
 	}
 	return { success: true, draft: next };
 }
@@ -102,6 +135,19 @@ let launch: SetupLaunchState | null = null;
 /** The tokens the realm offers as its treasury token (``token_catalog``). */
 export async function fetchTokenCatalog(): Promise<SharedTokenOption[]> {
 	return catalogTokenOptions((await must(setupRead('token_catalog'))).tokens);
+}
+
+/** The realm's treasury token in the wizard's state, from the ``realm`` of a setup reply. */
+function realmToken(realm: Record<string, any> = {}): Pick<SetupState, 'token' | 'realm_token_canister_id'> {
+	const ledger = realm.token_canister_id || null;
+	return {
+		token: ledger && {
+			token_canister_id: ledger,
+			symbol: realm.accounting_currency,
+			decimals: realm.accounting_currency_decimals
+		},
+		realm_token_canister_id: ledger
+	};
 }
 
 export async function fetchSetupState(): Promise<SetupState> {
@@ -129,13 +175,7 @@ export async function fetchSetupState(): Promise<SetupState> {
 		creator: state.founder,
 		is_caller_authorized: true,
 		codex: codex ? { package: codex.id.split('@')[0], version: codex.version } : null,
-		token: realm.token_canister_id
-			? {
-					token_canister_id: realm.token_canister_id,
-					symbol: realm.accounting_currency,
-					decimals: realm.accounting_currency_decimals
-				}
-			: null,
+		...realmToken(realm),
 		branding: branded
 			? {
 					logo_data_url: realm.logo_url || undefined,
@@ -147,8 +187,8 @@ export async function fetchSetupState(): Promise<SetupState> {
 		realm_name: realm.name,
 		realm_manifesto: realm.manifesto,
 		realm_welcome_message: realm.welcome_message,
-		realm_token_canister_id: realm.token_canister_id || null,
 		token_catalog: catalog.ok ? catalogTokenOptions(catalog.tokens) : [],
+		voting_rules: (status.ok && status.governance?.rules) || undefined,
 		draft: loadDraft().draft,
 		launch: launch ?? undefined
 	};
@@ -162,14 +202,57 @@ async function setupRegistry(): Promise<string> {
 	return registry || '';
 }
 
-/** The codices published in the realm's file registry (this build's when the caller cannot see the realm's). */
+/**
+ * The list of the packages of the realm's release that its file registry holds (release/<the version the realm's
+ * status says, without its v>/packages.lock.json), with the digests the realm pins (``trusted_approvers``). Null, so
+ * that the wizard installs as before and the trust policy decides, only where both reads worked, the realm pins no
+ * digest, and the registry holds no list. A realm that pins digests was set up from a list: that list missing is an
+ * Error, as is a read that failed, a status without a version, or a list that cannot be read.
+ */
+export async function realmReleaseList(): Promise<{ list: ReleaseList; pins: string[] } | null> {
+	const state = await must(setupRun('setup_state'));
+	const status = await must(setupRead('status'));
+	if (typeof status.version !== 'string' || !status.version) {
+		throw new Error("The realm's status names no version, so the list of its release cannot be found");
+	}
+	const version = bareVersion(status.version);
+	const pins: string[] = Array.isArray(state.realm.trusted_approvers) ? state.realm.trusted_approvers : [];
+	const registry = state.realm.file_registry_canister_id || getFileRegistryCanisterIds()[0];
+	if (!registry) throw new Error('This realm has no file registry configured');
+	const text = await getReleaseListText(registry, version);
+	if (text === null) {
+		if (pins.some((pin) => typeof pin === 'string' && pin.startsWith('sha256:'))) {
+			throw new Error(
+				`The list of release ${version}, which this realm was set up from, is not in its file registry`
+			);
+		}
+		return null;
+	}
+	return { list: readLock(text, version), pins };
+}
+
+/**
+ * The codices published in the realm's file registry (this build's when the caller cannot see the realm's); where the
+ * registry holds the list of the realm's release, only those it lists, at the version it lists: each is asked for by
+ * its id and version, and one whose manifest the registry does not hold there is left out. Otherwise every page of
+ * the registry's listing of codices (``listRegistryCodices``).
+ */
 export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 	const registry = await setupRegistry();
 	if (!registry) return [];
-	const codices = (await listRegistryCodices(registry)).filter((c) => !HIDDEN_CODICES.has(c.codex_id));
-	return Promise.all(
-		codices.map(async (c) => {
+	// A caller who may not configure the realm browses this build's registry and can install nothing: no list applies.
+	const release = (await setupRun('setup_state')).ok ? await realmReleaseList() : null;
+	const codices = release
+		? [...release.list.packages]
+				.filter(([id, entry]) => entry.kind === 'codex' && !HIDDEN_CODICES.has(id))
+				.map(([id, entry]) => ({ codex_id: id, versions: [entry.version], latest: entry.version, listed: true }))
+		: (await listRegistryCodices(registry))
+				.filter((c) => !HIDDEN_CODICES.has(c.codex_id))
+				.map((c) => ({ ...c, listed: false }));
+	const shown = await Promise.all(
+		codices.map(async (c): Promise<AvailableCodex | null> => {
 			const manifest = c.latest ? await getExtensionManifest(registry, c.codex_id, c.latest) : null;
+			if (c.listed && !manifest) return null; // the registry does not hold the version the release lists
 			return {
 				id: c.codex_id,
 				versions: c.versions,
@@ -179,6 +262,17 @@ export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 			};
 		})
 	);
+	return shown.filter((c): c is AvailableCodex => c !== null);
+}
+
+/**
+ * The voting rules ``codex`` declares, read from its manifest in the realm's file registry, or null when the manifest
+ * could not be read: the wizard then asks nothing and sends nothing over what the codex may declare.
+ */
+export async function codexVoting(codex: { package: string; version: string }): Promise<DeclaredVoting | null> {
+	const registry = await setupRegistry().catch(() => '');
+	const manifest = registry ? await getExtensionManifest(registry, codex.package, codex.version) : null;
+	return manifest ? declaredVoting(manifest) : null;
 }
 
 export function isAmbiguousInstallError(error: unknown): boolean {
@@ -266,7 +360,7 @@ export async function installSetupCodex(
 	}
 ): Promise<SetupActionResult> {
 	const { settled, result, error } = await raceWithGrace(
-		setupRun('codex_install', { codex: payload.package, version: payload.version }),
+		setupRun('codex_install', await codexInstallArgs(payload)),
 		options?.rawCallGraceMs ?? RAW_INSTALL_CALL_GRACE_MS
 	);
 	if (settled && error === undefined) {
@@ -288,56 +382,34 @@ export async function installSetupCodex(
 async function tokenStep(payload: Record<string, unknown>) {
 	const ledger = String(payload.token_canister_id);
 	const symbol = String(payload.symbol || '') || (await lookupLedgerSymbol(ledger).catch(() => ''));
+	// The realm counts its currency in its ledger's decimals and refuses any other: the ledger says which.
+	const decimals = await lookupLedgerDecimals(ledger).catch(() => payload.decimals);
 	return {
 		step: 'tokens',
 		token_canister_id: ledger,
 		accounting_currency: symbol || undefined,
-		accounting_currency_decimals: payload.decimals
+		accounting_currency_decimals: decimals
 	};
 }
 
-/** Adopt a treasury ledger: ``token_canister_id``, with ``symbol`` (read from the ledger when absent) and ``decimals``. */
-export async function configureSetupToken(payload: Record<string, unknown>): Promise<SetupActionResult> {
+/**
+ * Adopt a treasury ledger with one call, then keep it in the draft: ``token_canister_id``, with ``symbol`` (read from
+ * the ledger when absent) and the ledger's own decimals (``decimals`` only when the ledger cannot be asked; the realm
+ * then checks them). ``state`` is what changed, as the realm's reply says.
+ */
+export async function saveSetupToken(
+	token: SetupDraft['token'],
+	payload: Record<string, unknown>
+): Promise<{ success: boolean; error?: string; state?: Partial<SetupState> }> {
 	const step = await tokenStep(payload);
-	return actionResult(await setupRun('setup_step', step), {
-		token: { token_canister_id: step.token_canister_id, symbol: step.accounting_currency }
-	});
-}
-
-export async function applySetupDraftToken(): Promise<SetupActionResult> {
-	try {
-		const payload = configureTokenPayload(loadDraft().draft.token, await fetchTokenCatalog());
-		if (!payload) return { success: false, error: 'token_canister_id is required' };
-		return await configureSetupToken(payload);
-	} catch (err) {
-		return {
-			success: false,
-			error: err instanceof Error ? err.message : 'Could not apply treasury ledger'
-		};
+	const reply = await setupRun('setup_step', step);
+	if (!reply.ok) return { success: false, error: reply.error };
+	const applied = realmToken(reply.realm);
+	if (applied.token?.token_canister_id !== step.token_canister_id) {
+		return { success: false, error: 'Could not apply treasury ledger' };
 	}
-}
-
-export async function setSetupBranding(payload: {
-	logo_data_url?: string;
-	background_data_url?: string;
-	colors?: { primary?: string };
-	manifesto?: string;
-	welcome_message?: string;
-}): Promise<SetupActionResult> {
-	const branding = await setupRun('setup_step', {
-		step: 'branding',
-		logo_url: payload.logo_data_url,
-		background_image_url: payload.background_data_url,
-		primary_color: payload.colors?.primary
-	});
-	if (!branding.ok) return actionResult(branding);
-	return actionResult(
-		await setupRun('setup_step', {
-			step: 'realm',
-			manifesto: payload.manifesto,
-			welcome_message: payload.welcome_message
-		})
-	);
+	const saved = await saveSetupDraft({ step: 'branding', token });
+	return saved.success ? { success: true, state: { ...applied, draft: saved.draft } } : saved;
 }
 
 // ── Launch: apply the draft, then open the realm ──
@@ -368,15 +440,56 @@ async function installRealmExtensions(codex: { package: string; version: string 
 		for (const ext of page.extensions) installed.add(ext.id);
 		from = page.next ?? null;
 	}
-	const latest = new Map((await listRegistryExtensions(registry)).map((e) => [e.ext_id, e.latest]));
+	const release = await realmReleaseList();
+	const wanted = new Set([...CORE_EXTENSIONS, ...dependencies].filter((id) => !installed.has(id)));
+	// Only these ids: the registry's pages, which sort by id, up to the last of them (latestVersions).
+	const latest = release ? new Map<string, string>() : await latestVersions(registry, 'ext', wanted);
 	for (const id of new Set([...CORE_EXTENSIONS, ...dependencies])) {
 		if (installed.has(id)) continue;
-		const version = latest.get(id);
-		if (!version) return { ok: false, error: `${id} is not published in the realm's file registry` };
-		const reply = await setupRun('extension_install', { extension: id, version });
-		if (!reply.ok) return { ok: false, error: `${id} ${version}: ${reply.error}` };
+		let args: Record<string, string>;
+		if (release) {
+			// The release's list: its version, named by its digest, which the realm must pin.
+			const entry = listedForInstall(release.list, id, release.pins);
+			args = { extension: id, version: entry.version, checksum: entry.digest };
+		} else {
+			const version = latest.get(id);
+			if (!version) return { ok: false, error: `${id} is not published in the realm's file registry` };
+			args = { extension: id, version };
+		}
+		const reply = await setupRun('extension_install', args);
+		if (!reply.ok) return { ok: false, error: `${id} ${args.version}: ${reply.error}` };
 	}
 	return null;
+}
+
+/** ``codex_install``'s arguments for ``codex``: named by the digest of the release's list where there is one. */
+async function codexInstallArgs(codex: { package: string; version: string }): Promise<Record<string, string>> {
+	const release = await realmReleaseList();
+	if (!release) return { codex: codex.package, version: codex.version };
+	const entry = listedForInstall(release.list, codex.package, release.pins);
+	if (entry.kind !== 'codex' || entry.version !== codex.version) {
+		throw new Error(`${codex.package} ${codex.version} is not the codex the list of release ${release.list.gosVersion} names`);
+	}
+	return { codex: codex.package, version: entry.version, checksum: entry.digest };
+}
+
+/** The founder's languages as the realm takes them (BCP 47 tags, the first its default), or none if they chose none. */
+export function launchLanguages(chosen: SetupLanguages | null | undefined): string[] | undefined {
+	const list = (chosen?.languages ?? []).filter((id) => typeof id === 'string' && id.length > 0);
+	if (list.length === 0) return undefined;
+	const primary = chosen?.primary_language;
+	return primary && list.includes(primary) ? [primary, ...list.filter((id) => id !== primary)] : list;
+}
+
+/** ``cached`` as ``value`` when the realm holds no ``image`` (``realm_image``: a query, one image a reply), else none. */
+async function imageTheRealmLacks(
+	image: 'logo_url' | 'background_image_url',
+	cached: string | undefined
+): Promise<{ ok: true; value?: string } | { ok: false; error: string }> {
+	if (cached === undefined) return { ok: true };
+	const held = await setupRead('realm_image', { image });
+	if (!held.ok) return held;
+	return { ok: true, value: held.value ? undefined : cached };
 }
 
 async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
@@ -386,30 +499,47 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 		install_codex: async () => {
 			const status = await setupRead('codex_status', { count: 1 });
 			const active = status.ok && status.codex?.id === `${codex.package}@${codex.version}`;
-			return active ? null : setupRun('codex_install', { codex: codex.package, version: codex.version });
+			return active ? null : setupRun('codex_install', await codexInstallArgs(codex));
 		},
 		configure_token: async () => {
 			const payload = configureTokenPayload(draft.token, await fetchTokenCatalog());
 			return payload ? setupRun('setup_step', await tokenStep(payload)) : null;
 		},
-		upload_branding: () =>
-			setupRun('setup_step', {
+		// The realm's images win: the founder may have replaced one in another browser since this one cached it. A
+		// cached image goes only where the realm has none (a draft saved by a release that kept images in the browser
+		// until launch); an image left out of the call (JSON drops it) stays as the realm has it.
+		upload_branding: async () => {
+			const [logo, background] = await Promise.all([
+				imageTheRealmLacks('logo_url', assets.logo),
+				imageTheRealmLacks('background_image_url', assets.background)
+			]);
+			if (!logo.ok) return logo;
+			if (!background.ok) return background;
+			return setupRun('setup_step', {
 				step: 'branding',
-				logo_url: assets.logo,
-				background_image_url: assets.background,
+				logo_url: logo.value,
+				background_image_url: background.value,
 				primary_color: draft.branding?.colors?.primary
-			}),
+			});
+		},
 		apply_identity: () =>
 			setupRun('setup_step', {
 				step: 'realm',
 				manifesto: draft.identity?.manifesto,
-				welcome_message: draft.identity?.welcome_message
+				welcome_message: draft.identity?.welcome_message,
+				languages: launchLanguages(draft.languages)
 			}),
-		// The voting window new proposals get (seconds; 0: open until the outcome is certain).
-		configure_governance: async () =>
-			draft.governance?.voting_window == null
-				? null
-				: setupRun('governance_update', { voting_window: draft.governance.voting_window }),
+		// The voting window new proposals get (seconds; 0: open until the outcome is certain) when the founder changed it or
+		// the codex declares none, and the quorum the founder chose when the codex declares none. It comes after
+		// install_codex, and sends only those: a rule it leaves out stays the one the codex declares.
+		configure_governance: async () => {
+			const { voting_window, voting_quorum } = draft.governance ?? {};
+			const rules = {
+				...(voting_window == null ? {} : { voting_window }),
+				...(voting_quorum == null ? {} : { voting_quorum })
+			};
+			return Object.keys(rules).length ? setupRun('governance_update', rules) : null;
+		},
 		complete: () => setupRun('setup_launch')
 	};
 	for (const { name } of LAUNCH_PHASES) {
@@ -430,9 +560,17 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 
 export async function fetchSetupLaunchStatus(): Promise<SetupLaunchState> {
 	if (launch) return launch;
-	const state = await setupRun('setup_state');
-	const status = state.ok && state.status === 'setup' ? 'idle' : 'completed';
-	return { status, phase: null, steps: [], updated_at: null };
+	const { status } = await pollSetupStatus();
+	return { status: status === 'setup' ? 'idle' : 'completed', phase: null, steps: [], updated_at: null };
+}
+
+/**
+ * What the wizard watches while it is open: the realm's ``status`` (a public query), and this page's own launch.
+ * Not ``setup_state``: that is an update, paid in cycles, and its reply carries the branding images (up to 2 MB).
+ */
+export async function pollSetupStatus(): Promise<{ status: string; launch: SetupLaunchState | null }> {
+	const reply = await must(setupRead('status'));
+	return { status: reply.status, launch };
 }
 
 /** Start applying the draft in the background; fetchSetupLaunchStatus reports its progress. */

@@ -10,7 +10,7 @@ submodule): `agora`, `dominion`, `syntropia`.
 |---|---|
 | [SDK](sdk.md) | `ggg_sdk`: `hook`, `realm`, and the helpers |
 | [Build, test, publish](build-test-publish.md) | From an empty folder to a codex running in a realm |
-| [The layered codex](layered-codex.md) | The next design, not built yet: legislation from several sources as chapters, pinned by checksum and installed by vote |
+| [The layered codex](layered-codex.md) | Legislation from several sources as chapters, pinned by checksum and installed by vote |
 | [The signed official journal](journal-signature.md) | How each closed issue of a realm's journal is signed by its canister, and how anyone verifies it |
 
 ## The package
@@ -42,7 +42,7 @@ def on_user_register(args):
 
 A hook **reads** (the configuration, the realm's facts, read operations) and **returns effects**:
 the operations it wants run. The realm applies them after the hook ends, through the normal
-operations, checked by Cedar. See [Sandboxing](../architecture/sandboxing.md#codex-hooks).
+operations, under the permission check. See [Sandboxing](../architecture/sandboxing.md#codex-hooks).
 
 ## Hooks (codex_api_version 2)
 
@@ -53,14 +53,34 @@ All are optional. The manifest's `hooks` lists the ones the codex implements.
 | `init` | `codex_install`, after activating the codex | `{}` | anything |
 | `on_user_register` | `realm_join`, after someone joins | `{"user"}` | anything |
 | `on_stage_change` | a change of the realm's stage | `{"stage"}` | anything |
+| `on_seats_change` | `position_create`, `position_edit` and `position_close`, when a department has more or fewer seats than before; not when a codex made the change | `{"department", "before", "seats", "policy"}` | anything; the codex may set the department's policy anew |
+| `on_invoice_paid` | the check that finds an invoice paid | `{"invoice", "payer", "reason"}` | anything |
+| `check_appointment` | `appoint` and `appoint_acting`, for a member | `{"user", "position", "status", "reason"}`, the last two of the membership | `{"refuse": "<why>"}` refuses it; anything else lets it through, and so does a hook that fails: the codex is then unhealthy |
 | `assign_quarter` | `join_targets`, in a federation | `{"user", "quarters": [{"id", "name", "population", …}]}` | `{"quarter": "<id>"}`, one of the offered ids; anything else keeps the default |
+| `federal_vote_outcome` | the end of a vote of this realm's member realms: every leg is in, or the deadline has passed | `{"vote", "action", "legs": [{"realm", "name", "population", "member", "status", "outcome", "yes", "no", "abstain", "eligible"}], "tally"}` | `True` passes the vote; anything else fails it, a text being the reason. It only answers: with an effect it fails |
+| `member_realm_vote` | the look at a realm this one is a member of, when it finds a new vote of its member realms | `{"realm", "vote", "action"}` | `{"department": "<id>"}`, who decides this realm's word; anything else leaves it to the whole realm |
 
-Today only `setup_launch` changes the stage (to `alpha`). The later stages of the lifecycle
-(`beta`, `production`, …, GGG §10) have no operation yet, so a hook written for them, like
-agora's billing at `beta`, does not fire.
+A codex may list more functions in `hooks` and have the realm run them on a schedule: `realm.schedule(pay_salaries)`
+in a hook runs the codex's `pay_salaries` (also a `@hook`) at once and then every hour, with `args` `{}`. It needs
+`codex_task_schedule` in `capabilities`. The function runs as any hook does, with the same capabilities. The task belongs
+to the realm: it shows in the task list, no member can change it, and it ends when the active codex no longer lists the
+function. Schedule again in `init`, so that an upgrade of the codex keeps its schedule: that keeps the rhythm, so the
+new version's function first runs when the old one's would have. A revert starts again what the restored codex had
+scheduled.
 
-`init` should be **idempotent**: it runs again on every install of the codex, including upgrades
-and reverts.
+`setup_launch` puts the realm in `alpha`, and `realm_stage_set` then in `beta` and `production`. The department to which
+the codex gives `realm.set_stage` decides, when the call names it, else the whole realm does. Nothing enters the later
+stages of the lifecycle (`deprecation`, `terminated`, GGG §10) yet.
+
+The realm does not apply a manifest's `governance` by itself: a codex that declares voting rules sets them in `init` with
+`governance_update` (in `capabilities`). To change what an earlier version set and leave alone what the realm voted since,
+keep what was set with `realm.remember` and compare; Agora does this for its voting rules and departments.
+
+An entry of the manifest's `parameters` with `decided_by`, a department, is a setting that department may change with
+`codex_setting_set`, within the entry's `min` and `max`.
+
+`init` should be **idempotent**: it runs again on every install of the codex, upgrades included. A revert
+does not run it.
 
 A failing hook never fails the operation that fired it. `codex_status` then reports the codex as
 unhealthy, with the error, until a hook succeeds again. However the hook fails counts: an error inside it,
@@ -97,7 +117,7 @@ is caught, and the shapes are tested there (`tests/deployed/test_registry_path.p
 - **Read** operations in the list (`user_list`) can be called during the hook with `realm.call`.
   At most 32.
 - The others (`invoice_create`) can only be returned as effects.
-- Anything not listed is refused by Cedar's guardrail.
+- Anything not listed is refused by a guardrail.
 
 A codex acts as the realm itself, so its capabilities are powerful: this list is what a reviewer
 and a voting member should read first.
@@ -107,7 +127,38 @@ and a voting member should read first.
 Every other block of the manifest (`fees`, `governance`, `membership`, `onboarding`, `seed`, …) is
 configuration the hooks read with `realm.setting("fees.registration")`. A realm's
 `manifest_data.config_overrides` are merged over it, so a realm can change values without changing
-the codex (no operation edits them yet).
+the codex (`codex_setting_set`, for the `parameters` the codex lets a department change).
+
+`realm.seed()` creates the departments of the manifest's `seed` that do not exist, with their policy, fund and
+seats. For one that exists, such as `Administration`, the root department every realm starts with, the realm sets the
+policy the codex declares when it installs it, where nobody chose that department's policy, and in setup also where an
+earlier codex did; a policy the founder or a vote chose stays, also when the seed runs again after an upgrade, and the
+install's reply lists it under `policies`. A codex that declares none for `Administration` leaves the realm to its
+founder, who goes on deciding alone after the launch
+([how a realm starts](../architecture/governance-and-delegation.md#governed-operations)).
+
+A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
+`governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half; below 1, which
+no yes votes can exceed, so a codex that declares 1 is not installed) and `quorum_percent` (percent of the members). A
+rule the founder set with `governance_update` stands; a rule an earlier
+codex brought is replaced, and one that only the earlier codex declared goes back to unset when it is replaced or
+uninstalled in setup. The founder may change them with `governance_update` until the launch,
+and `setup_launch` refuses a realm whose quorum nobody has decided: no codex declared one and no `governance_update`
+set one. An explicit 0, the codex's or the founder's, launches. A codex installed after the launch leaves the realm's
+rule as it is; a realm launched before the launch asked keeps its rule, and `realm_monitor` notes a quorum of 0.
+
+These three are the only keys of the `governance` block the core reads. Any other key there is for the codex's own
+hooks, which read it with `realm.setting`; the core neither applies nor refuses it. The reply of `codex_install` and
+`codex_status` show it in `governance`:
+
+- `applied`: each key the core read, with the `rule` it sets, the value the codex `declares`, the rule `in_force` (as
+  `governance_update` takes it) and who chose that value (`chosen_by`: `codex`, `governance`, or "" for a rule
+  nobody set). A `note` says why when the realm keeps another value, for example "the codex declares 50 %, the
+  realm keeps the 60 % its founder set".
+- `unused`: the keys the core did not read.
+- `rules`: the realm's voting rules in force, each with its `value` and `chosen_by`. A quorum nobody has decided has
+  no value.
+
 `parameters` describes the values a founder may tune in the setup wizard:
 
 ```json
@@ -121,6 +172,7 @@ the codex (no operation edits them yet).
 
 | Operation | Governed | Does |
 |---|---|---|
+| `codex_install {url, checksum}` | realm-wide | Installs a package, or a layered codex, from an https address ([how](../architecture/trust-and-registry.md#one-way-to-install-an-address-and-a-checksum)). Returns `job`. |
 | `codex_install {codex, version}` | realm-wide | Fetches `ext/<id>/<version>/` (manifest + `backend/hooks.py`), checks the trust policy, activates it, runs `init`. The replaced codex is kept. |
 | `codex_install {manifest, source}` | realm-wide | The same from inline code; its checksum must be pinned in the trust policy. |
 | `codex_revert` | realm-wide | Back to the codex it replaced. |

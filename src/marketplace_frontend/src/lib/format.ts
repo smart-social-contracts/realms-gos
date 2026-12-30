@@ -6,6 +6,18 @@ export function formatPrice(priceE8s: number): string {
   return `${icp.toFixed(icp < 1 ? 4 : 2)} ICP`;
 }
 
+/**
+ * A price written in ICP ("1.5", up to 8 decimals) as the e8s a listing stores (price_e8s), exactly; "" is 0 (free).
+ * null for anything else: a negative, a fraction of an e8, a word. The listing pages show price_e8s as ICP again.
+ */
+export function icpToE8s(text: string | number): bigint | null {
+  const s = String(text ?? '').trim();
+  if (s === '') return 0n;
+  const m = /^(\d+)(?:\.(\d{1,8}))?$/.exec(s);
+  if (!m) return null;
+  return BigInt(m[1]) * 100_000_000n + BigInt((m[2] ?? '').padEnd(8, '0'));
+}
+
 export function formatPriceUsd(usdCents: number): string {
   if (!usdCents) return '$0';
   const dollars = usdCents / 100;

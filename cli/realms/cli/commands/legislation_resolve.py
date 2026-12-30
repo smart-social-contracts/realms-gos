@@ -1,5 +1,5 @@
 """What ``realms legislation resolve`` does (docs/codices/layered-codex.md §8, §12.4): a realm's layer paths, its
-flattened view and its Cedar, worked out by the library the canister runs (``plan`` and ``resolve``).
+flattened view and its bound forbids, worked out by the library the canister runs (``plan`` and ``resolve``).
 
 The sync sources' records (§8) come from files, or from the tree's own ``releases.json``. The chapters' bytes come from
 the realms-codices checkout, read with git: a relayed layer at the commit its release names, the realm's own layer at
@@ -161,9 +161,9 @@ def resolve_realm(
     )
 
 
-def report_lines(resolution, with_cedar: bool) -> List[str]:
+def report_lines(resolution, with_forbids: bool) -> List[str]:
     """What the command prints: the codex id, the layer paths, the flattened view of each subject matter (§5.9) and the
-    generated Cedar (§5.8)."""
+    canonical text of the bound forbids (§5.8)."""
     planned = resolution.plan
     lines = [
         f"codex {codex_id(planned)}",
@@ -180,11 +180,11 @@ def report_lines(resolution, with_cedar: bool) -> List[str]:
             f"{subject_matter}, as it applies in {planned.realm}, path {ARROW.join(view['path'])}:",
         ]
         lines += view_lines(view["members"])
-    lines += ["", "Cedar:"]
+    lines += ["", "Forbids:"]
     lines.append(
-        resolution.codex.cedar()
-        if with_cedar
-        else "not generated: --facts FILE gives the fact schema the generator reads"
+        resolution.codex.listing()
+        if with_forbids
+        else "not bound: --facts FILE gives the fact schema the binding reads"
     )
     return lines
 

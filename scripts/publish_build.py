@@ -62,10 +62,6 @@ FAMILIES = {
         "backend": None,
         "frontend": None,
     },
-    "dashboard": {
-        "backend": None,
-        "frontend": "src/platform_dashboard_frontend",
-    },
     "marketplace": {
         "backend": ("marketplace_backend", "src/marketplace_backend/main.py"),
         "frontend": "src/marketplace_frontend",
@@ -80,9 +76,10 @@ _REALM_REQUIREMENTS = "requirements.txt"
 
 
 def _root() -> Path:
+    """The realms-gos checkout this runs in."""
     p = Path.cwd()
     while p != p.parent:
-        if (p / "dfx.json").exists():
+        if (p / "scripts" / "publish_build.py").exists():
             return p
         p = p.parent
     return Path.cwd()
@@ -164,7 +161,8 @@ def _build_backend(
         return _build_realm_backend(root, variant=variant, version=version)
     bpy = _basilisk_python(root, canister)
     did = root / "src" / canister / f"{canister}.did"
-    env = {**os.environ, "CANISTER_CANDID_PATH": str(did)}
+    # One tree, one wasm: basilisk may order what it embeds by Python's hash seed.
+    env = {**os.environ, "CANISTER_CANDID_PATH": str(did), "PYTHONHASHSEED": "0"}
     _run([bpy, "-m", "basilisk", canister, main_py], cwd=root, env=env)
     wasm = root / ".basilisk" / canister / f"{canister}.wasm"
     if not wasm.exists():
@@ -190,8 +188,8 @@ def _sync_declarations(root: Path, fe_dir: str) -> None:
 
     The realm frontend imports ``$lib/declarations/realm_backend`` at build time,
     but ``declarations`` is gitignored everywhere except the committed
-    ``src/declarations/`` snapshot. Mirror the proven deploy flow (release.yml /
-    deploy_canisters.sh) by copying that snapshot into place before ``vite build``;
+    ``src/declarations/`` snapshot. Copy that snapshot into place before ``vite build``,
+    as release.yml does;
     a no-op for frontends that don't import declarations.
     """
     src = root / "src" / "declarations"
@@ -231,22 +229,9 @@ def _build_frontend(
     return dist
 
 
-def _find_assets_wasm(root: Path, environment: str) -> str:
-    candidates = (
-        list((root / ".dfx" / environment / "canisters").glob("*/assetstorage.wasm.gz"))
-        if (root / ".dfx" / environment / "canisters").is_dir()
-        else []
-    )
-    if candidates:
-        return str(candidates[0])
-    try:
-        cache = subprocess.check_output(["dfx", "cache", "show"], text=True).strip()
-        for c in Path(cache).rglob("assetstorage.wasm.gz"):
-            return str(c)
-    except Exception:
-        pass
-    # Fall back to the known patched certified-assets release used by all Realms
-    # frontend canisters. Cache to /tmp so repeated publishes skip the download.
+def _find_assets_wasm() -> str:
+    # The patched certified-assets release used by all Realms frontend canisters.
+    # Cached in /tmp so repeated publishes skip the download.
     if not _CERTIFIED_ASSETS_WASM_CACHE.exists():
         print(f"  downloading assetstorage.wasm.gz from {_CERTIFIED_ASSETS_WASM_URL}")
         urllib.request.urlretrieve(
@@ -295,7 +280,7 @@ def main():
     ap.add_argument(
         "--environment",
         required=True,
-        help="environment / dfx network name (e.g. production, local); also the "
+        help="environment name (e.g. production, local); also the "
         "canister_ids.json key used when --file-registry is not given",
     )
     ap.add_argument(
@@ -390,7 +375,7 @@ def main():
             root, spec["frontend"], env, variant=realm_variant
         )
         if not assets_wasm:
-            assets_wasm = _find_assets_wasm(root, env)
+            assets_wasm = _find_assets_wasm()
 
     cmd = [
         "realms",

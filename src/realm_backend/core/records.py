@@ -51,7 +51,7 @@ def read_record(key):
     checked_at}``: ``source`` is the id of the record's own layer (None when it has none yet) and ``releases`` the
     layers it relays, top to bottom, then its own, oldest first. A source that cannot be read, or whose record is not
     well formed, is a Fail naming it. A generator."""
-    link = SyncSource[key]
+    link = SyncSource["id", key]
     if link is None or link.status != "active":
         raise Conflict(f"{key} is not an active sync source")
     if is_realm_key(link.id):
@@ -181,5 +181,5 @@ def checked_release(entry, key):
 
 def keep_record(record):
     """Store ``record`` as the last one read from its sync source."""
-    row = SourceRecord[record["key"]] or SourceRecord(id=record["key"])
+    row = SourceRecord["id", record["key"]] or SourceRecord(id=record["key"])
     row.source, row.releases, row.checked_at = record["source"] or "", record["releases"], record["checked_at"]

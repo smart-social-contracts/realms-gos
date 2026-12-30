@@ -16,10 +16,11 @@ publishes, and what that costs is bounded:
   ones that registry last took. A realm that has not changed makes no call, and a busy one makes one a day to each
   registry. The call costs the realm a few million cycles, and the registry one update. A look reads every zone the realm
   defined, some 1.5 million instructions a zone.
-- Only what the registry takes: the name, the members, the stage and an https logo and background (the registry refuses
-  any other). A realm keeps its images as data URLs, and a portal finds those on the realm's frontend instead
-  (core.frontend_branding). ``last_activity_at`` is the time of the last change in those figures, never the
-  clock's, so it is not one of the figures that are compared.
+- Only what the registry takes: the name, the members, the stage, whether the realm is ``unlisted`` (kept off the
+  registry's directory and globe, Realm.unlisted, when it is true or that registry has taken it before:
+  ``unlisted_for``) and an https logo and background (the registry refuses any other). A realm keeps its images as
+  data URLs, and a portal finds those on the realm's frontend instead (core.frontend_branding). ``last_activity_at`` is
+  the time of the last change in those figures, never the clock's, so it is not one of the figures that are compared.
 - The zones the realm defined, which put it on the registry's globe: each one's h3 cell and name, never a member's home
   cell and never how many live in a zone (``zones``).
 - A quarter publishes nothing: its capital is the listing, with the members of every quarter.
@@ -135,7 +136,8 @@ def is_member(principal):
 
 
 def figures():
-    """What the realm shows a registry of itself; the registry keeps what is left out."""
+    """What the realm shows every registry of itself; the registry keeps what is left out. ``unlisted`` depends on what
+    each registry took before, and ``publish`` adds it (``unlisted_for``)."""
     realm = Realm["1"]
     shown = {"name": (realm.name or "")[:NAME_MAX], "users_count": members(), "stage": realm.status, "zones": zones()}
     for field, key in (("logo_url", "logo"), ("background_image_url", "background")):
@@ -143,6 +145,16 @@ def figures():
         if url.startswith("https://") and len(url) <= LOGO_MAX:
             shown[key] = url
     return shown
+
+
+def unlisted_for(last):
+    """``unlisted`` as one registry is told it, given what that registry took last (``last``): ``{"unlisted": ...}``,
+    or nothing, and the registry keeps what it holds. True always goes, and so does false once the registry has taken
+    the key, so a realm listed again says so. A realm upgraded from a release without the setting (v0.8.1 and earlier)
+    holds false and never sent the key, while its registry may hold the true its installer registered it with, which
+    that release refused to keep: sending that false would put it on the directory and the globe with no vote."""
+    unlisted = bool(Realm["1"].unlisted)
+    return {"unlisted": unlisted} if unlisted or "unlisted" in last else {}
 
 
 def zones():
@@ -192,16 +204,18 @@ def publish():
     shown = figures()
     held = kept_as(shown)
     for registry in registries():
-        if kept().get(registry, {}).get("sent") == held:
+        last = kept().get(registry, {}).get("sent") or {}
+        unlisted = unlisted_for(last)
+        if last == {**held, **unlisted}:
             continue
         try:
             reply = yield from chain.call_text(registry, "listing_publish",
-                                               json.dumps({**shown, "last_activity_at": chain.now()}))
+                                               json.dumps({**shown, **unlisted, "last_activity_at": chain.now()}))
             said = json.loads(reply or "{}")
             error = "" if said.get("success") else str(said.get("error"))[:300]
         except Exception as e:  # noqa: BLE001  a registry that is down, or has no such method: the next look tells it again
             error = str(e)[:300]
-        keep(registry, at=chain.now(), error=error, **({} if error else {"sent": held}))
+        keep(registry, at=chain.now(), error=error, **({} if error else {"sent": {**held, **unlisted}}))
 
 
 def publish_soon():
@@ -213,7 +227,7 @@ def join(registry):
     """A registry lists this realm: the realm keeps its listing there up to date from now on, and publishes it at once."""
     if not chain.is_principal(registry):
         raise Fail(f"registry is the canister id of a realm registry, not '{registry}'")
-    if Registry[registry] is None:
+    if Registry["id", registry] is None:
         Registry(id=registry, principal_id=registry, description=Realm["1"].name)
     publish_soon()
 
