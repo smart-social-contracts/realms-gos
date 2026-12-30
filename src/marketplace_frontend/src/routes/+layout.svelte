@@ -8,7 +8,7 @@ import "../index.scss";
 import { bootstrapAuth, isAuthenticated, login, logout, principalStore } from "$lib/auth";
 import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
-import { ALPHA_RELEASE, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
+import { ALPHA_RELEASE, CONFIG, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
 import { environmentBar, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
 import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
@@ -102,6 +102,15 @@ $: routeIsActive = (path) => {
     <a class="hero-chrome-btn hero-chrome-about" href="/about">
       <span class="hero-chrome-label">{$_('landing.what_is_this')}</span>
     </a>
+    {#if CONFIG.forum_url}
+      <a class="hero-chrome-btn hero-chrome-forum" href={CONFIG.forum_url} title={$_('nav.forum')}>
+        <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5h11v8H8l-4 3z" />
+          <path d="M18 9h2v11l-4-3H9v-1" />
+        </svg>
+        <span class="hero-chrome-label">{$_('nav.forum')}</span>
+      </a>
+    {/if}
     {#if $isAuthenticated && $principalStore}
       <a class="hero-chrome-btn" href={accountHref} aria-label={$_(accountLabel)} title={$principalStore.toText()}>
         <span class="hero-chrome-label">{shortPrincipal($principalStore.toText())}</span>
@@ -178,6 +187,16 @@ $: routeIsActive = (path) => {
     </form>
 
     <nav class="actions" aria-label="Account and tools">
+      {#if CONFIG.forum_url}
+        <a class="icon-btn labelled" href={CONFIG.forum_url} title={$_('nav.forum')}>
+          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h11v8H8l-4 3z" />
+            <path d="M18 9h2v11l-4-3H9v-1" />
+          </svg>
+          <span>{$_('nav.forum')}</span>
+        </a>
+      {/if}
+
       {#if isController}
         <a class="icon-btn" href="/admin" class:active={routeIsActive('/admin')} aria-label={$_('nav.admin')} title={$_('nav.admin')}>
           <i class="ti ti-shield-lock" aria-hidden="true"></i>
@@ -347,7 +366,9 @@ $: routeIsActive = (path) => {
     max-width: 100svw;
     padding: 0 0.65rem;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
     align-items: center;
     column-gap: 0.4rem;
     pointer-events: none;
@@ -356,7 +377,8 @@ $: routeIsActive = (path) => {
     -webkit-text-size-adjust: 100%;
   }
   .hero-chrome > * { pointer-events: auto; min-width: 0; }
-  .hero-chrome-about { justify-self: start; }
+  .hero-chrome-about { justify-self: start; max-width: 100%; }
+  .hero-chrome-label { overflow: hidden; text-overflow: ellipsis; }
   .hero-chrome .lang { justify-self: end; }
   .hero-chrome-btn.hero-chrome-icon {
     width: 2.25rem;
@@ -467,6 +489,18 @@ $: routeIsActive = (path) => {
     transition: all 0.15s ease;
   }
   .icon-btn .ti { font-size: 1.25rem; line-height: 1; }
+  .icon-btn.labelled span { display: none; }
+  @media (min-width: 641px) {
+    .icon-btn.labelled {
+      width: auto;
+      gap: 0.4rem;
+      padding: 0 0.7rem;
+      color: var(--text);
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .icon-btn.labelled span { display: inline; }
+  }
   .icon-btn:hover { background: var(--surface-2); color: var(--text); }
   .icon-btn.active { background: var(--surface-3); color: var(--text); }
   .search .icon-btn { border-color: var(--border); }
@@ -620,12 +654,13 @@ $: routeIsActive = (path) => {
 
   @media (max-width: 760px) {
     .hero-chrome {
-      top: max(0.45rem, env(safe-area-inset-top, 0px));
+      top: calc(var(--environment-bar-height, 0px) + max(0.45rem, env(safe-area-inset-top, 0px)));
       padding: 0 0.55rem;
       column-gap: 0.3rem;
     }
     .hero-chrome-btn { height: 2rem; padding: 0 0.65rem; font-size: 0.75rem; }
     .hero-chrome-btn.hero-chrome-icon { width: 2rem; padding: 0; }
+    .hero-chrome-forum .hero-chrome-label { display: none; }
     .bar {
       flex-wrap: nowrap;
       height: 52px;

@@ -262,7 +262,8 @@
               ],
               "content": "frontend/marketplace-assets/0.8.3",
               "files": {
-                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\", \"gos_environment\": \"$env.gos_environment\"};\n"
+                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\", \"gos_environment\": \"$env.gos_environment\", \"forum_url\": \"https://forum.staging.realmsgos.org\"};\n",
+                "/.well-known/ii-alternative-origins": "{\"alternativeOrigins\": [\"https://nlbam-nyaaa-aaaeg-aaafa-cai.icp.net\", \"https://forum.staging.realmsgos.org\"]}"
               },
               "health": [
                 {
