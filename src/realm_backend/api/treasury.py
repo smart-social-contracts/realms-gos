@@ -7,8 +7,8 @@ from core import compliance, ledger_log, localtime, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, named, next_id, page,
                      page_by, sized, view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
-                 LedgerEntry, Loan, Member, MemberRealm, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
-                 Transfer, Treasury)
+                 LedgerEntry, Loan, Member, MemberRealm, NFTToken, Organization, PaymentAccount, Realm, Sweep, TaxDeclaration,
+                 Token, Transfer, Treasury)
 from ggg.finance.budget import KINDS
 from core.op import op
 from core.pending import money, quoted, readable, you_sign
@@ -1318,19 +1318,27 @@ def registered(cls, symbol):
 
 def in_use(symbol):
     """Refuse a move of ``symbol`` to another ledger while a fund holds it on the realm's books, a transfer in it can still
-    be given back to its fund (UNSETTLED) or an invoice in it is open (pending or overdue): all are on the ledger it
-    names now, which the realm would no longer read."""
+    be given back to its fund (UNSETTLED), a sweep in it is not booked or an invoice in it is open (pending or overdue):
+    all are on the ledger it names now, which the realm would no longer read."""
     held, cursor = [], 1
     while cursor is not None:
         rows, cursor = page(Fund, {"from": cursor})
         held += [f.id for f in rows if (f.balances or {}).get(symbol)]
     if held:
         raise Conflict(f"{symbol} is held by {', '.join(held)} on its ledger: move it before the ledger changes")
-    for status in UNSETTLED:
-        transfer = next((t for t in each(Transfer, "status", status) if t.symbol == symbol), None)
+    for status in UNSETTLED:  # one no fund paid (token_force_transfer) gives nothing back
+        transfer = next((t for t in each(Transfer, "status", status)
+                         if t.symbol == symbol and t.sender.startswith("Fund:")), None)
         if transfer:
             raise Conflict(f"{transfer.id} in {symbol} is {status} on its ledger: let it end or revert it before the "
                            "ledger changes")
+    here = chain.self_id()  # a quarter booked its own sent sweep; the capital still has to book the one it was told of
+    for status in ("sending", "needs_check", "sent"):
+        sweep = next((w for w in each(Sweep, "status", status)
+                      if w.symbol == symbol and (status != "sent" or w.quarter != here)), None)
+        if sweep:
+            raise Conflict(f"the sweep {sweep.id} in {symbol} is {status} on its ledger: let it end or "
+                           f"{'confirm' if status == 'sent' else 'resolve'} it before the ledger changes")
     for status in ("pending", "overdue"):
         if any(inv.symbol == symbol for inv in each(Invoice, "status", status)):
             raise Conflict(f"an invoice in {symbol} is {status} on its ledger: it is paid there before the ledger "
@@ -1413,7 +1421,8 @@ def unsettled_in(p):
     """The ids of the transfers booked in period ``p`` that are still owed (scheduled), in flight (sending), waiting to
     be reverted (pending) or unclear (unconfirmed): each can end with a reversal or a cancellation, which books in the
     period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
-    return [t.id for status in UNSETTLED for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
+    return [t.id for status in UNSETTLED for t in each(Transfer, "status", status)
+            if next((e.period for e in t.ledger_entries), None) == p]  # one no fund paid is booked when it completes
 
 
 @op("org.manage_budget", governed=realm_wide)

@@ -211,6 +211,13 @@ def test_a_sweep_the_ledger_does_not_show_yet_stays_sent_until_a_report_or_sweep
     assert call("sweep_confirm", "bob", sweep=out["sweep"])["kind"] == "conflict"
 
 
+def test_the_capitals_symbol_stays_on_its_ledger_while_a_reported_sweep_is_not_booked(real_capital):
+    del fake_chain.state["replies"][BLOCKS]
+    sweep = ok("quarter_sweep_report", REAL_NORTH, **shown_report())["sweep"]
+    refused = call("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    assert not refused["ok"] and f"the sweep {sweep} in REALM is sent" in refused["error"], refused
+
+
 @pytest.mark.parametrize("block", [dict(amount=10 ** 12), dict(memo="SW-2"), dict(sender=REAL_CAPITAL),
                                    dict(to=REAL_NORTH), dict(op="approve"), dict(index=76)])
 def test_a_block_that_is_not_the_sweeps_transfer_books_nothing(real_capital, block):
@@ -486,6 +493,23 @@ def test_on_a_ledger_without_icrc3_a_lost_answer_is_settled_by_a_person_and_neve
     later(sweeps.IN_FLIGHT)
     assert [x.status for x in sweep_now()] == ["needs_check"] and len(transfers()) == 1
     assert ok("sweep_resolve", "ctl", sweep=s.id, block=90_877)["status"] == "sent"
+
+
+def test_a_quarters_symbol_stays_on_its_ledger_until_its_sweep_left_the_fund(monkeypatch):
+    real_north(monkeypatch)
+    del fake_chain.state["replies"][BLOCKS]
+    fake_chain.state["replies"][ICRC1] = Exception("no answer")
+    (s,) = sweep_now()
+    fund = treasury.Fund[s.fund]
+    held, fund.balances = fund.balances, {}  # spent meanwhile
+    for status in ("sending", "needs_check"):
+        Sweep[s.id].status = status
+        with pytest.raises(Exception, match=f"the sweep {s.id} in REALM is {status} on its ledger"):
+            treasury.in_use("REALM")
+    treasury.Fund[s.fund].balances = held
+    ok("sweep_resolve", "ctl", sweep=s.id, block=90_877)
+    treasury.Fund[s.fund].balances = {}
+    treasury.in_use("REALM")  # sent: the quarter booked it, and only its capital still has to
 
 
 def test_a_sweep_the_release_before_left_sending_is_settled_by_a_person(monkeypatch):
