@@ -68,8 +68,8 @@ def _find_project_root() -> Path:
 
 # The file registry a reset installs: the release the product sheet (casals.json) pins, checked by its sha256 before
 # anything is touched (a test keeps these in step with the sheet).
-RESET_REGISTRY_RELEASE = "v0.1.2"
-RESET_REGISTRY_SHA256 = "9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
+RESET_REGISTRY_RELEASE = "v0.2.0"
+RESET_REGISTRY_SHA256 = "6691de3ba159158fdef0ca647cb848ec3db6a3efae20a000be0f338c31f8397b"
 RESET_REGISTRY_URL = ("https://github.com/smart-social-contracts/file-registry/releases/download/"
                       f"{RESET_REGISTRY_RELEASE}/file_registry.wasm.gz")
 
