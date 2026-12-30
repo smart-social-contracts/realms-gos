@@ -7,8 +7,8 @@ from core import compliance, ledger_log, localtime, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, named, next_id, page,
                      page_by, sized, view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
-                 LedgerEntry, Loan, Member, MemberRealm, NFTToken, Organization, PaymentAccount, Realm, Sweep, TaxDeclaration,
-                 Token, Transfer, Treasury)
+                 LedgerEntry, Loan, Member, MemberRealm, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
+                 Transfer, Treasury)
 from ggg.finance.budget import KINDS
 from core.op import op
 from core.pending import money, quoted, readable, you_sign
@@ -1318,8 +1318,8 @@ def registered(cls, symbol):
 
 def in_use(symbol):
     """Refuse a move of ``symbol`` to another ledger while a fund holds it on the realm's books, a transfer in it can still
-    be given back to its fund (UNSETTLED), a sweep in it is not booked or an invoice in it is open (pending or overdue):
-    all are on the ledger it names now, which the realm would no longer read."""
+    be given back to its fund (UNSETTLED) or an invoice in it is open (pending or overdue): all are on the ledger it
+    names now, which the realm would no longer read."""
     held, cursor = [], 1
     while cursor is not None:
         rows, cursor = page(Fund, {"from": cursor})
@@ -1332,13 +1332,6 @@ def in_use(symbol):
         if transfer:
             raise Conflict(f"{transfer.id} in {symbol} is {status} on its ledger: let it end or revert it before the "
                            "ledger changes")
-    here = chain.self_id()  # a quarter booked its own sent sweep; the capital still has to book the one it was told of
-    for status in ("sending", "needs_check", "sent"):
-        sweep = next((w for w in each(Sweep, "status", status)
-                      if w.symbol == symbol and (status != "sent" or w.quarter != here)), None)
-        if sweep:
-            raise Conflict(f"the sweep {sweep.id} in {symbol} is {status} on its ledger: let it end or "
-                           f"{'confirm' if status == 'sent' else 'resolve'} it before the ledger changes")
     for status in ("pending", "overdue"):
         if any(inv.symbol == symbol for inv in each(Invoice, "status", status)):
             raise Conflict(f"an invoice in {symbol} is {status} on its ledger: it is paid there before the ledger "
@@ -2264,7 +2257,8 @@ def token_force_transfer(c, args):
                  status="sending", at=chain.now())
     reply = yield from chain.call(token.ledger, "force_transfer", arg)
     # Read again after the call: the period read before it would write back the statements booked meanwhile.
-    t, p = find(Transfer, t.id), FiscalPeriod["id", p.id] if p else None
+    # One that closed meanwhile takes no entry.
+    t, p = find(Transfer, t.id), open_or_none(FiscalPeriod["id", p.id]) if p else None
     status, tx = outcome(reply)
     if status != "completed":
         t.status, t.reply = status, reply[:200]

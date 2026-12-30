@@ -700,9 +700,21 @@ def test_a_symbol_stays_on_its_ledger_while_a_transfer_can_give_its_fund_the_mon
 def test_a_court_ordered_transfer_without_an_answer_holds_neither_the_symbol_nor_the_period():
     """No fund paid it, so it can never give anything back, and nothing can revert it."""
     setup_finance()
-    treasury.Transfer(id="TR-9", sender="mallory", to="dana", symbol="REALM", amount=5, status="unconfirmed", at=1)
+    Transfer(id="TR-9", sender="mallory", to="dana", symbol="REALM", amount=5, status="unconfirmed", at=1)
     ok("token_register", "bob", symbol="REALM", ledger="new-ledger")
     assert treasury.unsettled_in(treasury.period()) == []
+
+
+def test_a_court_ordered_transfer_books_nothing_in_a_period_that_closed_while_the_ledger_answered():
+    setup_finance()
+
+    def closing(_):
+        treasury.period().status = "closed"
+        return "(variant { Ok = 7 : nat })"
+
+    fake_chain.peer(LEDGER, force_transfer=closing)
+    t = ok("token_force_transfer", "ctl", symbol="REALM", amount=5, to="alice", **{"from": "mallory"})["transfer"]
+    assert Transfer[t].status == "completed" and {e.period for e in Transfer[t].ledger_entries} == {None}
 
 
 def test_the_realms_currency_moves_to_another_ledger_only_as_any_token_does():
