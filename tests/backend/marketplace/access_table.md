@@ -44,6 +44,7 @@ whatever it finds.
 | admin_set_user_suspended | refused | refused | refused | refused | refused | allowed | refused | allowed | admins suspend publishers |
 | review_listing | refused | refused | refused | refused | allowed | refused | refused | allowed | a rejection; an approval names its digest (review_package); an admin is no reviewer |
 | review_package | refused | refused | refused | refused | allowed | refused | refused | allowed | reviewers decide, never on their own listing; it calls the registry; an admin is no reviewer |
+| review_packages | refused | refused | refused | refused | allowed | refused | refused | allowed | review_package of a list, for a call of Casals' conductor |
 | check_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | may the caller upload these files: the owner, or a controller |
 | prepare_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | the owner gets the registry grant for its own version |
 | admin_approve_namespace | refused | refused | refused | refused | refused | refused | refused | allowed | controller only: first-party packages with no listing |

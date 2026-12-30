@@ -1,11 +1,10 @@
-"""scripts/up.sh and the marketplace reviewer: another key than --identity reviews what it publishes.
+"""scripts/up.sh and the marketplace reviewer: a Casals commander off local, local-reviewer on a local replica.
 
 The script runs here with the tools it calls replaced by stubs that record their calls, in a sandbox of its own (the
 sheets copied, the sibling checkouts empty), so nothing is built, deployed or signed. Its reviewer checks come before
 the build: a run that stops on one has called nothing. The marketplace itself compares principals and refuses a review
 by a listing's own developer; up.sh compares names and the sheet's text."""
 
-import json
 import pathlib
 import shutil
 import subprocess
@@ -18,21 +17,13 @@ UP = REPO / "scripts" / "up.sh"
 REVIEWER = "rrkah-fqaaa-aaaaa-aaaaq-cai"  # any well-formed principal
 
 
-def sandbox(tmp_path, reviewer=REVIEWER, node=False):
-    """A REALMS_DIR with the two sheets (production's principals.reviewer set to ``reviewer``, or left out when None),
-    empty Casals and file-registry checkouts, and a bin of stub tools. ``node`` adds a stub node, else the preflight
-    stops at it, right after the reviewer checks."""
+def sandbox(tmp_path, node=False):
+    """A REALMS_DIR with the two sheets, empty Casals and file-registry checkouts, and a bin of stub tools. ``node`` adds
+    a stub node, else the preflight stops at it, right after the reviewer checks."""
     realms = tmp_path / "realms"
     realms.mkdir()
     for name in ("casals.json", "casals.local.json"):
         shutil.copy(REPO / name, realms / name)
-    sheet = json.loads((realms / "casals.json").read_text())
-    principals = sheet["environments"]["production"].setdefault("principals", {})
-    if reviewer is None:
-        principals.pop("reviewer", None)
-    else:
-        principals["reviewer"] = reviewer
-    (realms / "casals.json").write_text(json.dumps(sheet))
     (tmp_path / "Casals" / "casals_cli").mkdir(parents=True)
     (tmp_path / "Casals" / "casals_cli" / "main.py").write_text("")
     (tmp_path / "file-registry").mkdir()
@@ -69,67 +60,39 @@ def up(tmp_path, *args, env=None, release_check=None, **kw):
 PRODUCTION = ("-e", "production", "--identity", "operator-key")
 
 
-def test_production_needs_a_reviewer_and_stops_before_anything_runs(tmp_path):
-    proc, called = up(tmp_path, *PRODUCTION)
-    assert proc.returncode == 1
-    assert "--reviewer-identity (or REVIEWER_IDENTITY) is required for -e production" in proc.stderr
-    assert "Nothing was built or published" in proc.stderr
+@pytest.mark.parametrize("args,env", [(("--reviewer-identity", "reviewer-key"), None),
+                                      ((), {"REVIEWER_IDENTITY": "local-reviewer"})])
+def test_off_local_a_commander_reviews_and_a_key_named_for_it_is_refused(tmp_path, args, env):
+    proc, called = up(tmp_path, *PRODUCTION, *args, env=env)
+    assert proc.returncode == 1 and "on -e production a Casals commander reviews the listings" in proc.stderr
     assert called == []
 
 
-def test_the_local_replicas_reviewer_is_refused_outside_local(tmp_path):
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "local-reviewer")
-    assert proc.returncode == 1 and "never on -e production" in proc.stderr
-    assert called == []
-
-
-def test_the_reviewer_is_another_key_than_the_publisher(tmp_path):
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "operator-key")
+def test_the_local_reviewer_is_another_key_than_the_publisher(tmp_path):
+    proc, called = up(tmp_path, "-e", "local", "--identity", "dev", "--reviewer-identity", "dev")
     assert proc.returncode == 1 and "nobody reviews a listing of their own" in proc.stderr
     assert called == []
-
-
-@pytest.mark.parametrize("reviewer", [None, "<the reviewer's principal>", "REPLACE-ME"])
-def test_a_sheet_without_the_reviewers_principal_is_refused(tmp_path, reviewer):
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key", reviewer=reviewer)
-    assert proc.returncode == 1 and "principals.reviewer of production" in proc.stderr
-    assert "is not a principal" in proc.stderr and "fill in the reviewer's" in proc.stderr
-    assert called == []
-
-
-def test_the_variable_names_the_reviewer_too(tmp_path):
-    proc, called = up(tmp_path, *PRODUCTION, env={"REVIEWER_IDENTITY": "operator-key"})
-    assert proc.returncode == 1 and "nobody reviews a listing of their own" in proc.stderr
 
 
 def test_a_packages_lock_that_is_not_there_is_refused(tmp_path):
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key", "--packages-lock",
-                      str(tmp_path / "missing.json"))
+    proc, called = up(tmp_path, *PRODUCTION, "--packages-lock", str(tmp_path / "missing.json"))
     assert proc.returncode == 1 and "--packages-lock" in proc.stderr and "no such file" in proc.stderr
 
 
-def test_a_production_run_with_its_reviewer_goes_on_to_the_preflight(tmp_path):
+def test_a_production_run_with_the_releases_files_goes_on_to_the_preflight(tmp_path):
     files = {}
     for name in ("packages.lock.json", "packages.tar.gz", "checksums.txt"):
         files[name] = tmp_path / name
         files[name].write_text("{}")
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key",
-                      "--packages-lock", str(files["packages.lock.json"]), "--packages-tar", str(files["packages.tar.gz"]),
-                      "--checksums", str(files["checksums.txt"]), release_check="")  # a release check that passes
+    proc, called = up(tmp_path, *PRODUCTION, "--packages-lock", str(files["packages.lock.json"]),
+                      "--packages-tar", str(files["packages.tar.gz"]), "--checksums", str(files["checksums.txt"]), release_check="")  # a release check that passes
     assert proc.returncode == 1 and "missing tool: node" in proc.stderr  # the first tool the stubs leave out
     assert "reviewer" not in proc.stderr
 
 
 def test_a_production_run_without_the_releases_list_stops_before_anything_runs(tmp_path):
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key")
+    proc, called = up(tmp_path, *PRODUCTION)
     assert proc.returncode == 1 and "--packages-lock is required on -e production" in proc.stderr
-    assert called == []
-
-
-def test_no_other_sheet_may_name_the_local_replicas_reviewer(tmp_path):
-    local = json.loads((REPO / "casals.local.json").read_text())["environments"]["local"]["principals"]["reviewer"]
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key", reviewer=local)
-    assert proc.returncode == 1 and "names the local replica's reviewer" in proc.stderr
     assert called == []
 
 
@@ -187,10 +150,3 @@ def test_a_local_run_keeps_the_local_reviewer_it_has(tmp_path):
 def test_a_local_reviewer_the_sheet_does_not_name_is_refused(tmp_path):
     proc, _ = local_preflight(tmp_path, held=["local-dev", "local-reviewer"], reviewer_is=REVIEWER)
     assert proc.returncode == 1 and f"local-reviewer is {REVIEWER}, but" in proc.stderr
-
-
-def test_the_reviewer_and_the_list_reach_the_marketplace_publish(tmp_path):
-    text = UP.read_text()
-    assert '[ -n "$REVIEWER_IDENTITY" ] && review_args+=(--reviewer-identity "$REVIEWER_IDENTITY")' in text
-    assert '[ -n "$PACKAGES_LOCK" ] && review_args+=(--packages-lock "$PACKAGES_LOCK")' in text
-    assert '${review_args[@]+"${review_args[@]}"}' in text

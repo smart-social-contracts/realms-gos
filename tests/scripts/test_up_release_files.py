@@ -15,8 +15,7 @@ import pytest
 
 from .test_up_reviewer import REPO, UP, sandbox
 
-PRODUCTION = ("-e", "production", "--identity", "operator-key", "--reviewer-identity", "reviewer-key",
-              "--no-domains", "--yes")
+PRODUCTION = ("-e", "production", "--identity", "operator-key", "--no-domains", "--yes")
 FINGERPRINT = "6B7B038DEB77849F1F615E67CA38831314D6AA09"
 
 
@@ -64,7 +63,7 @@ def production(tmp_path, *, check_script=None, cli_installed=True):
     pkg.mkdir(parents=True)
     for init in (realms / "cli" / "realms" / "__init__.py", pkg / "__init__.py", pkg / "main.py"):
         init.write_text("")
-    # A conductor that answers export with the two bindings the publish phase reads.
+    # A conductor that answers export with the bindings the publish phase reads.
     (tmp_path / "Casals" / "casals_cli" / "main.py").write_text(
         "import json, sys\n"
         "if 'export' in sys.argv:\n"
@@ -141,6 +140,21 @@ def test_off_local_nothing_is_built_and_the_registry_gets_the_releases_tar(tmp_p
     assert not any(line.startswith(("pip", "make", "npm")) for line in lines)
     publish = [line for line in lines if line.startswith("realms files ")]
     assert publish and all(line.startswith(f"realms files publish-packages {tar} --lock {lock} ") for line in publish)
+    (listings,) = [line for line in lines if line.startswith("realms marketplace ")]
+    reviews = tmp_path / "casals-home" / "realms-product.production.reviews.json"
+    assert listings.endswith(f"--identity operator-key --reviews-file {reviews} --packages-lock {lock}")
+
+
+@pytest.mark.parametrize("status, code, says", [("verified", 0, "is verified"), ("rejected", 1, "is not verified"),
+                                                ("pending_review", 0, "waits for a Casals commander's review")])
+def test_off_local_a_listing_that_waits_for_its_review_is_no_failure(tmp_path, status, code, says):
+    tar, lock, checksums = release_files(tmp_path)
+    _, env, _ = production(tmp_path)
+    (tmp_path / "bin" / "icp").write_text(
+        "#!/bin/sh\ncase \"$*\" in\n  *list_namespaces*) echo '\"namespace\"' ;;\n  *'identity list'*) echo operator-key ;;\n"
+        f"  *get_extension_details*) echo 'verification_status = \"{status}\"' ;;\nesac\n")
+    proc = run(env, "--packages-tar", str(tar), "--packages-lock", str(lock), "--checksums", str(checksums))
+    assert proc.returncode == code and says in proc.stdout + proc.stderr, proc.stdout + proc.stderr
 
 
 def test_up_sh_pins_the_key_release_verify_checks():

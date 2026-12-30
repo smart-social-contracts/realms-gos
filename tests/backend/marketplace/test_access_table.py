@@ -161,6 +161,8 @@ CALLS = {
     "admin_list_users_page": lambda: main.admin_list_users_page(0, 50),
     "admin_set_user_suspended": lambda: main.admin_set_user_suspended(PRINCIPALS["developer"], True, "spam"),
     "review_listing": lambda: main.review_listing("ext", "item", False, "not this one"),
+    "review_packages": lambda: main.review_packages(json.dumps({"reviews": [
+        {"kind": "ext", "id": "item", "version": "1.0.0", "digest": "sha256:" + "ab" * 32, "approve": True}]})),
     "review_package": lambda: main.review_package("ext", "item", "1.0.0", "sha256:" + "ab" * 32, True, "fine"),
     "check_upload": lambda: main.check_upload("ext", "item", "1.0.0"),
     "prepare_upload": lambda: main.prepare_upload("ext", "item", "1.0.0"),

@@ -251,6 +251,84 @@ def test_a_pair_of_two_developers_made_before_the_rule_is_not_reviewed(as_caller
     assert registry.calls == []
 
 
+# ---- a list of reviews in one JSON text, as Casals' conductor sends it
+
+
+OK = '{"ok": true, "file_count": 3}'
+VOTING = {"kind": "ext", "id": "voting", "version": "1.0.0", "digest": DIGEST, "approve": True}
+
+
+@pytest.fixture
+def batch(monkeypatch, as_caller):
+    """review_packages as ``caller``, the registry giving ``replies`` in turn. The conductor, which controls the marketplace,
+    has no seat of its own."""
+    registry = FakeRegistry()
+    monkeypatch.setattr(approval_api, "FileRegistryService", lambda principal: registry)
+    monkeypatch.setattr(approval_api.Principal, "from_str", staticmethod(lambda v: v), raising=False)
+    as_caller(DEV)
+    assert create_codex(developer=DEV)["success"]
+    as_caller("conductor", controller=True)
+
+    def run(args, *replies, caller="conductor"):
+        generator, sent = approval_api.review_packages(caller=caller, args=args), None
+        try:
+            for reply in [*replies, None]:
+                generator.send(sent)
+                as_caller("someone-else")  # only the caller the call came with counts once the registry has answered
+                sent = reply
+        except StopIteration as stop:
+            return stop.value, [json.loads(call) for call in registry.calls]
+        raise AssertionError("more calls than replies")
+
+    return run
+
+
+def test_the_conductor_reviews_a_list_in_one_call(batch):
+    codex = {"kind": "codex", "id": "syntropia/membership", "version": "0.1.0", "approve": False, "notes": "too broad"}
+    r, calls = batch(json.dumps({"reviews": [VOTING, codex]}), OK, OK)
+    assert r == {"success": True, "reviewed": 2, "failed": []}
+    assert calls == [{"namespace": "ext/voting/1.0.0", "status": "approved", "notes": "", "digest": DIGEST},
+                     {"namespace": "ext/syntropia/membership/0.1.0", "status": "rejected", "notes": "too broad"}]
+    assert status() == ("verified", True)
+    assert CodexListingEntity["syntropia__membership"].verification_status == "rejected"
+
+
+def test_a_refused_review_is_named_and_the_others_go_through(batch):
+    r, calls = batch(json.dumps({"reviews": [{**VOTING, "version": "2.0.0"}, {**VOTING, "id": "nope"}, VOTING]}), OK)
+    assert (r["success"], r["reviewed"], len(calls)) == (False, 1, 1)
+    assert [(f["kind"], f["id"]) for f in r["failed"]] == [("ext", "voting"), ("ext", "nope")]
+    assert "review the version on offer" in r["failed"][0]["error"] and r["failed"][1]["error"] == "Listing not found"
+    assert status() == ("verified", True)
+
+
+@pytest.mark.parametrize("args", ["", "no json", "[]", "{}", '{"reviews": []}', '{"reviews": "voting"}',
+                                  json.dumps({"reviews": [VOTING, {"kind": "ext", "id": "voting"}]}),
+                                  json.dumps({"reviews": [VOTING, {**VOTING, "approve": "no"}]}),
+                                  json.dumps({"reviews": [VOTING, {**VOTING, "version": 1}]})])
+def test_a_malformed_list_is_refused_whole_and_nothing_is_sent(batch, args):
+    r, calls = batch(args)
+    assert r["success"] is False and "review" in r["error"] and calls == []
+    assert status() == ("pending_review", True)
+
+
+def test_a_list_from_anyone_but_a_reviewer_is_refused_and_so_is_ones_own_listing(batch, as_caller):
+    as_caller("stranger")
+    r, calls = batch(json.dumps({"reviews": [VOTING]}), caller="stranger")
+    assert r["error"] == "Unauthorized: reviewers only" and calls == []
+    as_caller(DEV, controller=True)
+    r, calls = batch(json.dumps({"reviews": [VOTING]}), caller=DEV)
+    assert "Nobody reviews a listing of their own" in r["failed"][0]["error"] and calls == []
+
+
+def test_ones_own_listing_is_refused_after_the_registry_answered_for_another_too(batch, as_caller):
+    grant_license("other")
+    as_caller("other")
+    assert publish_extension("other", ext_id="notes")["success"]
+    as_caller(DEV, controller=True)
+    r, calls = batch(json.dumps({"reviews": [{**VOTING, "id": "notes"}, VOTING]}), OK, caller=DEV)
+    assert (r["reviewed"], len(calls)) == (1, 1) and "Nobody reviews a listing of their own" in r["failed"][0]["error"]
+
+
 # ---- a controller's approval of a namespace with no listing names its digest
 
 

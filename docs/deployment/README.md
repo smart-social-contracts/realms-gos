@@ -134,12 +134,13 @@ local run tests the marketplace of the same commit. The Casals runbook
 ### One command
 
 [`scripts/up.sh`](../../scripts/up.sh) takes a clean checkout to a converged, populated orchestra.
-Every phase is idempotent, so it is safe to re-run.
+Every phase is safe to re-run. Publishing submits every listing again, so off local each one leaves the marketplace until
+the commander reviews it again: do that at once.
 
 ```bash
 scripts/up.sh -e local --yes                                   # a local replica (CI does this)
 # production: the release's signed files (the tar, its list and the signed checksums, from the release's assets)
-scripts/up.sh -e production --identity prod-session --reviewer-identity <reviewer> \
+scripts/up.sh -e production --identity prod-session \
   --packages-tar packages-<tag>.tar.gz --packages-lock packages-<tag>.lock.json --checksums checksums-<tag>.txt --yes
 scripts/up.sh -e production … --publish-only                   # only the catalog changed, same release files
 ```
@@ -181,46 +182,32 @@ deployed or published.
 ### Content
 
 `casals up` creates canisters; it does not fill them. The sheet grants the **operator**
-(`environments.<env>.principals.operator`) what publishing needs, and the **reviewer**
-(`environments.<env>.principals.reviewer`), another key, what reviewing needs: nobody reviews a listing of their own.
+(`environments.<env>.principals.operator`) what publishing needs, and no reviewer seat: nobody reviews a listing of
+their own. A Casals **commander** reviews. The marketplace takes its controllers as reviewers, and the conductor, one of
+them, calls `review_packages` for a commander who holds that one call.
 
 | Canister | Grant | So |
 |---|---|---|
 | `fleet-file-registry` | `grant_publish {namespace: "*"}` | the operator can upload every package |
 | `fleet-file-registry` | `grant_publish {namespace: "_approvers"}` to the marketplace | `review_package` can stamp approvals on the registry |
 | `marketplace-backend` | `admin_grant_publisher {reviewer: false}` to the operator | the operator holds a developer licence, and no reviewer seat |
-| `marketplace-backend` | `admin_add_reviewer {principal}` to the reviewer | the reviewer holds a reviewer seat, and no licence |
 
-The sheets of staging, test, demo and production have these two rows; what the release lead still fills in is the
-reviewer's principal. Until then each holds the placeholder below, which is no principal: Casals refuses to apply it,
-and `scripts/up.sh` stops on it before it builds anything (`tests/scripts/test_sheet_reviewer_form.py` holds the
-form).
-
-```json
-"principals": {
-  "operator": "$deployer",
-  "reviewer": "<the reviewer's principal: fill in before casals up>"
-}
-```
+The sheets of staging, test, demo and production have these rows and name no reviewer
+(`tests/scripts/test_sheet_reviewer_form.py` holds the form).
 
 ```json
 {
   "method": "admin_grant_publisher",
   "args": {"principal": "$principal:operator", "duration_seconds": 315360000, "note": "operator (sheet)", "reviewer": false},
   "converged_when": {"query": "admin_status", "contains": {"licensed": ["$principal:operator"]}}
-},
-{
-  "method": "admin_add_reviewer",
-  "args": {"principal": "$principal:reviewer"},
-  "converged_when": {"query": "admin_status", "contains": {"reviewers": ["$principal:reviewer"]}}
 }
 ```
 
 `admin_grant_publisher {reviewer: false}` does not take away a seat the operator already holds, and a row cannot say
 "not in the list". On a marketplace that ran before this form (staging, production), the old row left the operator in
 the stored reviewers, and it keeps that seat until it is removed. Once the upgrade and the sheet have converged, the
-operator (an admin, who may remove a reviewer) removes itself, and `admin_status` must then list only
-`principals.reviewer` under `reviewers`:
+operator (an admin, who may remove a reviewer) removes itself, and `admin_status` must then list nobody under
+`reviewers`:
 
 ```bash
 icp canister call <marketplace-backend> remove_reviewer '("<operator principal>")' -n ic --identity <operator>
@@ -229,13 +216,29 @@ icp canister call <marketplace-backend> admin_status '()' --query -n ic --identi
 
 `scripts/up.sh` warns at its end while `admin_status` lists the operator among the reviewers; it removes nobody.
 
+**The commander's call.** Once per orchestra, a commander with full access gives it to the commander who reviews: on
+Casals' Operator access page, in the canister calls of their entry, `marketplace-backend` and `review_packages`. The
+entry needs the permission `canister.call` too, or full access. Nobody edits their own entry, and Casals 0.8 does not
+take the calls from the sheet. The operator can do it from the command line, for the marketplace's stand alone, which
+leaves the commander's other entries as they are:
+
+```bash
+icp canister call <conductor> grant_set '("{\"scope\": \"stand:marketplace\", \"principal\": \"<commander>\", \"permissions\": [\"canister.call\"], \"calls\": [{\"canister_id\": \"<marketplace-backend>\", \"method\": \"review_packages\"}]}")' -n ic --identity <operator>
+```
+
+The call is the short way, not the only one: whoever has full access to Casals, or may create canisters on the
+marketplace's stand, can have the conductor act on the marketplace, and so review too. Guard those logins as the
+reviewer's: each opens with a hardware key, not with a key kept in a file.
+
+Each release, from the release's signed files:
+
 ```bash
 python3 scripts/verify_release_files.py --checksums checksums-<tag>.txt \
   --fingerprint 6B7B038DEB77849F1F615E67CA38831314D6AA09 packages-<tag>.tar.gz packages-<tag>.lock.json
 realms files publish-packages packages-<tag>.tar.gz --lock packages-<tag>.lock.json -n ic \
   --registry <fleet-file-registry> --identity <operator>
 realms marketplace publish -n ic --marketplace <marketplace-backend> --registry <fleet-file-registry> \
-  --identity <operator> --reviewer-identity <reviewer> --packages-lock packages-<tag>.lock.json
+  --identity <operator> --packages-lock packages-<tag>.lock.json --reviews-file reviews.json
 ```
 
 On staging, test, demo and production the fleet registry gets only the packages the release signed: `files
@@ -244,22 +247,22 @@ checksums file is known to carry the release key's signature and to list both. N
 there, and no codex is published again as `ext/<id>/main`. The one exception is `--branding`: it also publishes the demo
 realm branding from the checkout (`realms files publish-branding`), and only when it is given. On a local replica, `realms files publish` uploads the first-party extensions
 and codices from the `extensions/` and `codices/` submodules; unchanged files are skipped. `marketplace publish`
-creates or updates a listing for each, as the
-operator, and has the reviewer approve the version it lists. The review names the package digest the release's list
-(`packages-<tag>.lock.json`, a release asset) has for it, and the registry records the approval only if its files have
-that digest: the form for staging and production. Without `--packages-lock` a review names the digest of whatever the
-registry holds at that moment, and the command says so. Without `--reviewer-identity` the listings are published and
-wait for a review; the command prints the `--review-only` command that gives it, from any machine that holds the
-reviewer's key. A listing is `verified` only once the registry accepted the approval stamp. Realms check that stamp
-before installing ([Trust](../architecture/trust-and-registry.md)).
+creates or updates a listing for each, as the operator, and has the version it lists reviewed. With `--reviews-file` it
+writes every review to that file: the commander pastes the text into `review_packages` on Casals' Operator access page
+("Your canister calls") and presses Call. The answer must say `"success": true` and count every listing under
+`reviewed`; it names the ones refused. With `--reviewer-identity` another key reviews at once. A review names the
+package digest the release's list (`packages-<tag>.lock.json`, a release asset) has for it, and the registry records the
+approval only if its files have that digest: the form for staging and production. Without `--packages-lock` a review
+names the digest of whatever the registry holds at that moment, and the command says so. Without either option the
+listings are published and wait for a review; the command prints the `--review-only` command that gives it. A listing is
+`verified` only once the registry accepted the approval stamp. Realms check that stamp before installing
+([Trust](../architecture/trust-and-registry.md)).
 
-`scripts/up.sh` takes the two keys as `--identity` and `--reviewer-identity` (or `REVIEWER_IDENTITY`), the list as
-`--packages-lock` (or `PACKAGES_LOCK`), the tar as `--packages-tar` (or `PACKAGES_TAR`) and the signed checksums as
-`--checksums`; outside local all three are required. Outside local it stops before the build without a reviewer, with
-`local-reviewer`, with a reviewer named as the operator, or with a sheet whose `principals.reviewer` is no principal
-or the local replica's reviewer. It compares names and the sheet's text; the marketplace compares principals. A local
-run reviews as `local-reviewer`, an icp identity it imports from a public seed (`scripts/local_reviewer_key.py`) and
-that counts on a local replica only; your default identity stays as it is.
+`scripts/up.sh` takes the list as `--packages-lock` (or `PACKAGES_LOCK`), the tar as `--packages-tar` (or `PACKAGES_TAR`)
+and the signed checksums as `--checksums`; outside local all three are required, and it writes the commander's text beside the
+bindings, as `<orchestra>.<env>.reviews.json`. A local run reviews as `local-reviewer` (`--reviewer-identity` names
+another), an icp identity it imports from a public seed (`scripts/local_reviewer_key.py`) and that counts on a local
+replica only; your default identity stays as it is.
 
 Realms created through GaaS install from the GaaS orchestra's own file registry, so first-party
 packages are published there too.

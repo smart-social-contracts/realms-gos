@@ -213,6 +213,7 @@ from api.approval import (
     admin_approve_namespace as admin_approve_namespace_impl,
     review_listing as review_listing_impl,
     review_package as review_package_impl,
+    review_packages as review_packages_impl,
 )
 from api.config import (
     add_admin as add_admin_impl,
@@ -1216,6 +1217,18 @@ def review_package(
         return json.dumps(result)
     except Exception as e:
         logger.error(f"review_package: {e}")
+        return json.dumps({"success": False, "error": str(e)})
+
+
+@update
+def review_packages(args: text) -> Async[text]:
+    """review_package of each of a list, in one call with one JSON text, as Casals' conductor sends it:
+    {"reviews": [{"kind", "id", "version", "digest", "approve", "notes"}]}. Returns {"success", "reviewed", "failed"} as
+    a JSON string."""
+    try:
+        return json.dumps((yield from review_packages_impl(caller=str(ic.caller()), args=args)))
+    except Exception as e:
+        logger.error(f"review_packages: {e}")
         return json.dumps({"success": False, "error": str(e)})
 
 

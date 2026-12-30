@@ -8,11 +8,14 @@ approves it, which stamps the approval on the registry and marks the listing
 ``verified``: ``--reviewer-identity``, another key, since nobody reviews a
 listing of their own. Without it the listings wait for a review, and the
 command says how to give it (``--review-only``, from any machine that holds
-the reviewer's key).
+the reviewer's key). With ``--reviews-file`` a Casals commander reviews: the
+command writes every review as the one text that ``review_packages`` takes, and
+the commander makes that call on Casals' website.
 
 Authorization comes from the Casals sheet, not from being a controller: the
-``admin_grant_publisher`` config row licenses the publisher, and a row of its
-own makes the reviewer one. Everything here is a plain ingress call.
+``admin_grant_publisher`` config row licenses the publisher, and on a local
+replica a row of its own makes the reviewer one. Everything here is a plain
+ingress call.
 """
 
 from __future__ import annotations
@@ -247,12 +250,17 @@ def listed_digest(lock: dict, lst: Listing) -> str:
 
 
 def review_command_for(marketplace: str, registry: str, network: str, filters: str = "",
-                       packages_lock: Optional[str] = None) -> str:
+                       packages_lock: Optional[str] = None, reviews_file: Optional[str] = None) -> str:
     """The command that gives the reviews the listings wait for, from a machine that holds the reviewer's key. It
     names the release's list the reviews must follow: the publisher's, or a place for it."""
+    from ..package_digest import is_local_network
+
     lock = shlex.quote(packages_lock) if packages_lock else "<release packages.lock.json>"
+    reviewer = "--reviewer-identity <reviewer>"
+    if reviews_file or not is_local_network(network):
+        reviewer = f"--reviews-file {shlex.quote(reviews_file) if reviews_file else '<file for a Casals commander>'}"
     return (f"realms marketplace publish --review-only -m {marketplace} -r {registry} -n {network}{filters} "
-            f"--packages-lock {lock} --reviewer-identity <reviewer>")
+            f"--packages-lock {lock} {reviewer}")
 
 
 def lock_required(network: str, approve: bool, review_only: bool) -> bool:
@@ -276,10 +284,12 @@ def publish_listings(
     call=_dfx_call,
     digest_of=None,
     lock: Optional[dict] = None,
+    collected: Optional[list] = None,
 ) -> tuple[int, int, list]:
     """Create/update each listing as ``identity`` (unless ``review_only``), then, with ``approve``, review it as
     ``reviewer_identity``. Returns (ok, failed, waiting): ``waiting`` lists the listings published that wait for a
-    review, because no reviewer was named.
+    review, because no reviewer was named. With ``collected``, a list, each review is added to it for a Casals commander
+    and none is sent here.
 
     A review names the listing's version and a package digest, which the registry refuses unless its files have it.
     With ``lock``, a release's packages.lock.json (``package_digest.read_lock``), the digest is the one the list has for
@@ -291,7 +301,7 @@ def publish_listings(
         from ..package_digest import registry_caller, registry_package_digest
 
         def digest_of(namespace):
-            return registry_package_digest(registry_caller(registry, network, reviewer_identity), namespace)
+            return registry_package_digest(registry_caller(registry, network, reviewer_identity or identity), namespace)
     ok = failed = 0
     waiting = []
     table = Table(title=f"Marketplace {marketplace} ({network})")
@@ -309,7 +319,7 @@ def publish_listings(
             created, msg = parse_generic_result(str(raw))
         review = "-"
         done = created
-        if created and approve and reviewer_identity is None:
+        if created and approve and reviewer_identity is None and collected is None:
             review = f"[yellow]{WAITING}[/yellow]"
             waiting.append(lst)
         elif created and approve:
@@ -318,11 +328,16 @@ def publish_listings(
             except (ValueError, KeyError) as exc:
                 approved, detail = False, f"no digest of {namespace_for(lst)}: {exc}"
             else:
-                args = (f'({candid_text(item_kind_for(lst))}, {candid_text(lst.item_id)}, '
-                        f'{candid_text(lst.fields["version"])}, {candid_text(digest)}, true, '
-                        f'{candid_text("first-party package")})')
-                raw2 = call(marketplace, "review_package", args, network, reviewer_identity, raise_on_error=False)
-                approved, detail = parse_review_result(str(raw2))
+                if collected is not None:
+                    collected.append({"kind": item_kind_for(lst), "id": lst.item_id, "version": lst.fields["version"],
+                                      "digest": digest, "approve": True, "notes": "first-party package"})
+                    approved, detail = True, WAITING
+                else:
+                    args = (f'({candid_text(item_kind_for(lst))}, {candid_text(lst.item_id)}, '
+                            f'{candid_text(lst.fields["version"])}, {candid_text(digest)}, true, '
+                            f'{candid_text("first-party package")})')
+                    raw2 = call(marketplace, "review_package", args, network, reviewer_identity, raise_on_error=False)
+                    approved, detail = parse_review_result(str(raw2))
             review = f"[green]{detail or 'verified'}[/green]" if approved else f"[red]{detail}[/red]"
             done = approved
         table.add_row(lst.kind, lst.item_id, lst.fields["version"],
@@ -350,6 +365,7 @@ def marketplace_publish_command(
     review_only: bool = False,
     packages_lock: Optional[str] = None,
     project_root: Optional[Path] = None,
+    reviews_file: Optional[str] = None,
 ) -> None:
     from .files import _find_project_root
     from ..package_digest import read_lock
@@ -358,8 +374,11 @@ def marketplace_publish_command(
         console.print("[red]--reviewer-identity names the publisher: the marketplace refuses a review of one's own "
                       "listing, so name another key[/red]")
         raise typer.Exit(code=2)
-    if review_only and reviewer_identity is None:
-        console.print("[red]--review-only needs --reviewer-identity: the key that reviews[/red]")
+    if reviews_file and (reviewer_identity is not None or not approve):
+        console.print("[red]--reviews-file takes neither --reviewer-identity nor --no-approve[/red]")
+        raise typer.Exit(code=2)
+    if review_only and reviewer_identity is None and not reviews_file:
+        console.print("[red]--review-only needs --reviewer-identity, the key that reviews, or --reviews-file[/red]")
         raise typer.Exit(code=2)
     if not packages_lock and lock_required(network, approve, review_only):
         why = "--review-only" if review_only else f"a review on {network}"
@@ -386,15 +405,32 @@ def marketplace_publish_command(
     if not listings:
         console.print("[yellow]nothing to list[/yellow]")
         raise typer.Exit(code=1)
+    if reviews_file:
+        try:
+            Path(reviews_file).write_text("", encoding="utf-8")  # before anything is sent; and no older text stays
+        except OSError as exc:
+            console.print(f"[red]--reviews-file {reviews_file}: {exc}[/red]")
+            raise typer.Exit(code=2)
     console.print(f"{len(listings)} listing(s) → registry {registry}")
-    if approve and reviewer_identity is not None and lock is None:
+    if approve and (reviews_file or reviewer_identity is not None) and lock is None:
         console.print(f"[yellow]{REGISTRY_ONLY}[/yellow]")
+    collected = [] if reviews_file else None
     ok, failed, waiting = publish_listings(listings, marketplace=marketplace, registry=registry, network=network,
                                            identity=identity, approve=approve, reviewer_identity=reviewer_identity,
-                                           review_only=review_only, lock=lock)
+                                           review_only=review_only, lock=lock, collected=collected)
+    if collected:
+        Path(reviews_file).write_text(json.dumps({"reviews": collected}, separators=(",", ":")), encoding="utf-8")
+        console.print(f"[yellow]{ok} listing(s) {WAITING}: {reviews_file}[/yellow]", soft_wrap=True)
+        console.print("A Casals commander gives them: on Casals' Operator access page, under Your canister calls, paste the "
+                      "file's text into review_packages of the marketplace and press Call. Read the answer: they are approved "
+                      f'when it says "success": true, "reviewed": {ok}.', soft_wrap=True)
+        console.print("The text for every listing again: "
+                      f"{review_command_for(marketplace, registry, network, '', packages_lock, reviews_file)}", soft_wrap=True)
     if failed:
         console.print(f"[red]{failed} listing(s) failed, {ok} ok[/red]")
         raise typer.Exit(code=1)
+    if collected:
+        return
     if waiting:
         filters = "".join(f" --{flag} {','.join(names)}" for flag, names in (
             ("extensions", [lst.item_id for lst in waiting if lst.kind == "extension"]),
