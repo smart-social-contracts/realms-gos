@@ -13,9 +13,10 @@
 #   --identity NAME             deploy identity; default local-dev for local, required otherwise.
 #                               With a touch-policy YubiKey pass a session identity made with
 #                               `icp identity delegation` (Casals/docs/OPERATIONS.md, "Hardware keys")
-#   --reviewer-identity NAME    the marketplace reviewer: another key than --identity, since nobody
-#                               reviews a listing of their own (or REVIEWER_IDENTITY). Required except on
-#                               local, where it is local-reviewer, from a public seed (local replica only)
+#   --reviewer-identity NAME    local only: the marketplace reviewer (or REVIEWER_IDENTITY), another key than
+#                               --identity, since nobody reviews a listing of their own; default
+#                               local-reviewer, from a public seed. Elsewhere a Casals commander reviews, by
+#                               one call on Casals' website, with the text this script writes
 #   --packages-lock FILE        a release's packages.lock.json: the reviews name the digests it lists
 #                               (or PACKAGES_LOCK); required except on local
 #   --packages-tar FILE         the release's packages-<tag>.tar.gz: the packages the fleet registry gets
@@ -46,8 +47,8 @@
 #   INFOMANIAK_API_TOKEN production: dns:read + dns:write on the zone, for the domains phase (the
 #                        variable the sheet's dns.token_env names; CLOUDFLARE_API_TOKEN for a Cloudflare zone)
 #
-# Every phase is idempotent: a second run rebuilds (or --skip-build),
-# `casals up` reporting the orchestra already built, domains in place, 0 changed files / listings, and exits 0.
+# Every phase is safe to repeat: a second run rebuilds (or --skip-build), `casals up` reporting the orchestra already
+# built, domains in place, 0 changed files, submits every listing again (which then waits for its review), and exits 0.
 #
 # This builds the sheet (day one) and re-runs are no-ops; it does not roll out a
 # new build to canisters that already exist. A release is
@@ -163,27 +164,18 @@ fi
 BINDINGS_FILE="$ORCH_HOME/$ORCHESTRA.$ENV.json"
 
 # ── the reviewer ──────────────────────────────────────────────────────────────
-# Another key reviews what --identity publishes: nobody reviews a listing of their own. Checked before anything is
-# built or published. These checks compare names and the sheet's text; the marketplace compares principals, and
-# refuses a review by a listing's own developer.
-# The local replica's reviewer, local-reviewer, comes from a public seed (scripts/local_reviewer_key.py): its principal,
-# which casals.local.json names, counts on a local replica only.
-LOCAL_REVIEWER_PRINCIPAL="$(python3 -c 'import json, sys
-print(json.load(open(sys.argv[1]))["environments"]["local"].get("principals", {}).get("reviewer") or "")' \
-  "$REALMS_DIR/casals.local.json")"
+# Nobody reviews a listing of their own. Off local a Casals commander who may call the marketplace's review_packages
+# reviews what --identity publishes, through the conductor, a controller of the marketplace. A local replica has
+# local-reviewer, from a public seed (scripts/local_reviewer_key.py): its principal, which casals.local.json names,
+# counts there only.
 SHEET_REVIEWER="$(sheet_get 'env.get("principals", {}).get("reviewer")')"
 if [ "$ENV" = local ]; then
   REVIEWER_IDENTITY="${REVIEWER_IDENTITY:-local-reviewer}"
-else
-  [ -n "$REVIEWER_IDENTITY" ] || die "--reviewer-identity (or REVIEWER_IDENTITY) is required for -e $ENV: the key that reviews the listings $IDENTITY publishes. Nothing was built or published"
-  [ "$REVIEWER_IDENTITY" != local-reviewer ] || die "local-reviewer is the local replica's reviewer: never on -e $ENV"
-  [[ "$SHEET_REVIEWER" =~ ^[a-z0-9]{1,5}(-[a-z0-9]{1,5})+$ ]] \
-    || die "principals.reviewer of $ENV in $SHEET is not a principal (${SHEET_REVIEWER:-none}): fill in the reviewer's (docs/deployment/README.md, \"Content\")"
-  [ -z "$LOCAL_REVIEWER_PRINCIPAL" ] || [ "$SHEET_REVIEWER" != "$LOCAL_REVIEWER_PRINCIPAL" ] \
-    || die "$SHEET names the local replica's reviewer ($LOCAL_REVIEWER_PRINCIPAL), from a public seed, as principals.reviewer of $ENV: name the $ENV reviewer"
+  [ "$REVIEWER_IDENTITY" != "$IDENTITY" ] \
+    || die "--reviewer-identity is --identity ($IDENTITY): nobody reviews a listing of their own, so the reviewer is another key"
+elif [ -n "$REVIEWER_IDENTITY" ]; then
+  die "--reviewer-identity (or REVIEWER_IDENTITY) is for a local replica: on -e $ENV a Casals commander reviews the listings"
 fi
-[ -z "$REVIEWER_IDENTITY" ] || [ "$REVIEWER_IDENTITY" != "$IDENTITY" ] \
-  || die "--reviewer-identity is --identity ($IDENTITY): nobody reviews a listing of their own, so the reviewer is another key"
 [ -z "$PACKAGES_LOCK" ] || [ -f "$PACKAGES_LOCK" ] || die "--packages-lock $PACKAGES_LOCK: no such file"
 [ "$ENV" = local ] || [ -n "$PACKAGES_LOCK" ] \
   || die "--packages-lock is required on -e $ENV: the reviews name the digests the release's packages.lock.json lists"
@@ -405,9 +397,9 @@ fi
 
 # ── publish ───────────────────────────────────────────────────────────────────
 # `casals up` provisions canisters, not content. The sheet granted the operator
-# publish rights on the fleet registry and a developer license + reviewer seat
-# on the marketplace; the product CLI fills them. Both commands are idempotent
-# (unchanged files skipped, listings upserted). A listing ends `verified` only if
+# publish rights on the fleet registry and a developer license on the marketplace; the
+# product CLI fills them. Unchanged files are skipped; every listing is submitted, and so
+# waits for its review, again. A listing ends `verified` only if
 # registry ACL → create_extension → review_package → set_namespace_approval all work.
 pub_filter=(${PUBLISH_FILTER[@]+"${PUBLISH_FILTER[@]}"})
 [ -n "$EXTENSIONS" ] && pub_filter+=(--extensions "$EXTENSIONS")
@@ -428,12 +420,12 @@ if [ "$BRANDING" = 1 ]; then
   (cd "$REALMS_DIR" && realms files publish-branding --network "$PUBLISH_NET" --registry "$FLEET_REGISTRY" --identity "$IDENTITY") \
     || note "branding publish skipped (no demo branding sources)"
 fi
-review_args=()
-[ -n "$REVIEWER_IDENTITY" ] && review_args+=(--reviewer-identity "$REVIEWER_IDENTITY")
+REVIEWS_FILE="$ORCH_HOME/$ORCHESTRA.$ENV.reviews.json"
+if [ "$ENV" = local ]; then review_args=(--reviewer-identity "$REVIEWER_IDENTITY"); else review_args=(--reviews-file "$REVIEWS_FILE"); fi
 [ -n "$PACKAGES_LOCK" ] && review_args+=(--packages-lock "$PACKAGES_LOCK")
-say "Publish: marketplace listings on $MARKETPLACE (created/updated, reviewed by ${REVIEWER_IDENTITY:-nobody yet})"
+say "Publish: marketplace listings on $MARKETPLACE (created/updated, reviewed by ${REVIEWER_IDENTITY:-a Casals commander, afterwards})"
 (cd "$REALMS_DIR" && realms marketplace publish --network "$PUBLISH_NET" --marketplace "$MARKETPLACE" --registry "$FLEET_REGISTRY" \
-   --identity "$IDENTITY" ${review_args[@]+"${review_args[@]}"} ${pub_filter[@]+"${pub_filter[@]}"})
+   --identity "$IDENTITY" "${review_args[@]}" ${pub_filter[@]+"${pub_filter[@]}"})
 
 # ── verify ────────────────────────────────────────────────────────────────────
 say "Verify"
@@ -465,6 +457,8 @@ if [[ " ${PUBLISH_FILTER[*]:-} " != *" --codices-only "* ]]; then
   # icp prints the field as its candid hash (1_933_258_390) when it cannot fetch the .did.
   if printf '%s' "$listing" | grep -Eq '(verification_status|1_933_258_390) = "verified"'; then
     note "marketplace: listing '$probe' is verified"
+  elif [ "$ENV" != local ] && printf '%s' "$listing" | grep -Eq '(verification_status|1_933_258_390) = "pending_review"'; then
+    note "marketplace: listing '$probe' waits for a Casals commander's review, as every listing just published ($REVIEWS_FILE)"
   else
     printf '%s\n' "$listing" | tail -5
     die "marketplace listing '$probe' is not verified (registry ACL / license / reviewer chain)"

@@ -437,6 +437,7 @@ export interface _SERVICE {
     [string, string, string, string, boolean, string],
     string
   >,
+  'review_packages' : ActorMethod<[string], string>,
   'revoke_license' : ActorMethod<[string], GenericResult>,
   'search_assistants' : ActorMethod<[string, boolean], Array<AssistantListing>>,
   'search_assistants_page' : ActorMethod<

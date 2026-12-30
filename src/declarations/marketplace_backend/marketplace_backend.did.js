@@ -507,6 +507,7 @@ export const idlFactory = ({ IDL }) => {
         [IDL.Text],
         [],
       ),
+    'review_packages' : IDL.Func([IDL.Text], [IDL.Text], []),
     'revoke_license' : IDL.Func([IDL.Text], [GenericResult], []),
     'search_assistants' : IDL.Func(
         [IDL.Text, IDL.Bool],

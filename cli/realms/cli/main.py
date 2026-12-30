@@ -1597,7 +1597,12 @@ def marketplace_publish(
         help="Identity that reviews the listings: a marketplace reviewer other than --identity. Without it the "
              "listings wait for a review, and the command says how to give it"),
     review_only: bool = typer.Option(
-        False, "--review-only", help="Only review the listings, as --reviewer-identity: from any machine with that key"),
+        False, "--review-only", help="Only review the listings, as --reviewer-identity, from any machine with that key, or "
+                                      "for --reviews-file: publish nothing"),
+    reviews_file: Optional[str] = typer.Option(
+        None, "--reviews-file",
+        help="Instead of --reviewer-identity: write every review to this file, as the one text a Casals commander pastes "
+             "into review_packages on Casals' Operator access page. None is sent"),
     packages_lock: Optional[str] = typer.Option(
         None, "--packages-lock",
         help="A release's packages.lock.json: each review names the digest it lists (staging, production). Without it "
@@ -1611,6 +1616,7 @@ def marketplace_publish(
         extensions_only=extensions_only, codices_only=codices_only,
         extensions_filter=extensions_filter, codices_filter=codices_filter, approve=approve,
         reviewer_identity=reviewer_identity, review_only=review_only, packages_lock=packages_lock,
+        reviews_file=reviews_file,
     )
 
 

@@ -67,6 +67,7 @@ service : (opt MarketplaceInitArg) -> {
   "admin_list_users_page" : (nat64, nat64) -> (AdminUserPage) query;
   "admin_set_user_suspended" : (text, bool, text) -> (GenericResult);
   "review_package" : (text, text, text, text, bool, text) -> (text);
+  "review_packages" : (text) -> (text);
   "review_listing" : (text, text, bool, text) -> (text);
   "check_upload" : (text, text, text) -> (text) query;
   "prepare_upload" : (text, text, text) -> (text);

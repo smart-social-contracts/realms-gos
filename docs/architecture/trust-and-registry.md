@@ -176,9 +176,14 @@ listing's package:
   not the one of the files it holds.
 - After the registry answers, the marketplace reads the listing again and writes its review status, and nothing else,
   only while the listing is still at that version.
-- Nobody reviews a listing of their own, controllers included. First-party publishing uses two keys: `realms
-  marketplace publish --identity <publisher> --reviewer-identity <reviewer>`, or `--review-only` with the reviewer's key
-  on another machine.
+- Nobody reviews a listing of their own, controllers included. The marketplace compares
+  principals. Off a local replica a Casals commander reviews what the operator publishes, through the conductor, which
+  controls the marketplace: `realms marketplace publish --reviews-file <file>` writes the text of that one call. So who
+  may have the conductor act on the marketplace may review there ([Content](../deployment/README.md#content)).
+  `--reviewer-identity <reviewer>` names a reviewer's key instead, on another machine with `--review-only`.
+- `review_packages {"reviews": [{kind, id, version, digest, approve, notes}]}` is `review_package` of each, in one call
+  with one JSON text, which is what Casals' conductor sends. One that is refused is named in the answer, and the others go
+  through.
 - An extension and a codex of one id share `ext/<id>`: one developer holds that id. A listing, an upload or a review
   of an id whose other kind belongs to another developer is refused.
 

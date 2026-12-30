@@ -167,6 +167,11 @@ def review_package(
     """
     if not is_reviewer(caller):
         return {"success": False, "error": "Unauthorized: reviewers only"}
+    return (yield from _review(caller, item_kind, item_id, version, digest, approve, notes))
+
+
+def _review(caller, item_kind, item_id, version, digest, approve, notes) -> Async[dict]:
+    """review_package for a ``caller`` known to be a reviewer."""
     if item_kind not in VALID_KINDS:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
     listing = _get_listing(item_kind, item_id)
@@ -261,3 +266,29 @@ def review_listing(
     version = str(listing.version or "") if listing is not None else ""
     return (yield from review_package(caller=caller, item_kind=item_kind, item_id=item_id, version=version, digest="",
                                       approve=False, notes=notes))
+
+
+def review_packages(*, caller: str, args: str) -> Async[dict]:
+    """review_package of each of a list, from one JSON text, which is all Casals' conductor sends: so a commander reviews
+    a whole release by one call. ``args`` is {"reviews": [{"kind", "id", "version", "digest", "approve", "notes"}]}:
+    ``approve`` true or false, ``notes`` optional, and ``digest`` too for a rejection.
+
+    A list with a malformed row is refused whole, before anything is sent. Then each row is decided on its own: one that
+    is refused is named in ``failed`` and the others go through, and the same list may be sent again."""
+    if not is_reviewer(caller):
+        return {"success": False, "error": "Unauthorized: reviewers only"}
+    try:
+        rows = json.loads(args)["reviews"]
+        reviews = [(r["kind"], r["id"], r["version"], r.get("digest", ""), r["approve"], r.get("notes", ""))
+                   for r in rows]
+    except (TypeError, ValueError, KeyError, AttributeError) as e:
+        return {"success": False, "error": f"args must be JSON with a list of reviews: {type(e).__name__}: {e}"}
+    if not reviews or not all(isinstance(value, bool if i == 4 else str) for r in reviews for i, value in enumerate(r)):
+        return {"success": False, "error": "each review has a kind, an id and a version, as text, and approve, true or "
+                                           "false"}
+    failed = []
+    for review in reviews:
+        result = yield from _review(caller, *review)
+        if not result["success"]:
+            failed.append({"kind": review[0], "id": review[1], "error": result["error"]})
+    return {"success": not failed, "reviewed": len(reviews) - len(failed), "failed": failed}

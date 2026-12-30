@@ -239,7 +239,8 @@ class TestWithoutAReviewer:
                                        extensions_only=False, codices_only=False, extensions_filter="",
                                        codices_filter="", approve=True, packages_lock=str(lock),
                                        project_root=_tree(tmp_path / "tree"))
-        assert f"--packages-lock{lock}" in "".join(capsys.readouterr().out.split())  # the console wraps long paths
+        out = "".join(capsys.readouterr().out.split())  # the console wraps long paths
+        assert f"--packages-lock{lock}--reviews-file<fileforaCasalscommander>" in out
 
     def test_review_only_reviews_as_the_reviewer_and_creates_nothing(self, tmp_path):
         calls = []
@@ -268,6 +269,74 @@ class TestWithoutAReviewer:
                                            extensions_only=False, codices_only=False, extensions_filter="",
                                            codices_filter="", approve=True, review_only=True,
                                            project_root=_tree(tmp_path))
+
+
+class TestForACommander:
+    """--reviews-file: every review goes in one text, for the call a Casals commander makes, and none is sent."""
+
+    def run(self, tmp_path, monkeypatch, answer='(variant { Ok = "created:x" })', **kw):
+        calls = []
+
+        def call(canister, method, arg, network, identity, **_):
+            calls.append((method, identity))
+            return answer() if callable(answer) else answer
+
+        monkeypatch.setattr(mp.publish_listings, "__kwdefaults__", {**mp.publish_listings.__kwdefaults__, "call": call,
+                                                                    "digest_of": lambda ns: "sha256:" + "0" * 64})
+        args = dict(marketplace="mp", registry="reg", network="local", identity="op", extensions_only=False,
+                    codices_only=False, extensions_filter="", codices_filter="", approve=True,
+                    reviews_file=str(tmp_path / "reviews.json"), project_root=_tree(tmp_path / "tree"))
+        try:
+            mp.marketplace_publish_command(**{**args, **kw})
+        finally:
+            self.calls = calls
+
+    def test_it_lists_and_writes_every_review_as_one_text(self, tmp_path, monkeypatch, capsys):
+        self.run(tmp_path, monkeypatch)
+        assert self.calls == [("create_codex", "op"), ("create_extension", "op")]
+        versions = {lst.item_id: lst.fields["version"] for lst in mp.discover(tmp_path / "tree")}
+        text = (tmp_path / "reviews.json").read_text()
+        assert "\n" not in text and json.loads(text) == {"reviews": [
+            {"kind": kind, "id": name, "version": versions[name], "digest": "sha256:" + "0" * 64, "approve": True,
+             "notes": "first-party package"} for kind, name in (("codex", "agora"), ("ext", "llm_chat"))]}
+        out = capsys.readouterr().out
+        assert "2 listing(s) waiting for a review" in out and '"reviewed": 2' in out and "verified" not in out
+        assert f"--review-only -m mp -r reg -n local --packages-lock <release packages.lock.json> --reviews-file {tmp_path}" in out
+
+    def test_review_only_sends_nothing_and_takes_the_releases_digests(self, tmp_path, monkeypatch):
+        versions = {lst.item_id: (lst.kind, lst.fields["version"]) for lst in mp.discover(_tree(tmp_path / "probe"))}
+        lock = {name: {"kind": kind, "version": version, "digest": "sha256:" + "a" * 64}
+                for name, (kind, version) in versions.items()}
+        monkeypatch.setattr("realms.cli.package_digest.read_lock", lambda raw: lock)
+        (tmp_path / "lock.json").write_text("{}")
+        self.run(tmp_path, monkeypatch, review_only=True, identity=None, network="ic",
+                 packages_lock=str(tmp_path / "lock.json"))
+        reviews = json.loads((tmp_path / "reviews.json").read_text())["reviews"]
+        assert self.calls == [] and {r["digest"] for r in reviews} == {"sha256:" + "a" * 64}
+
+    def test_the_listings_that_went_through_keep_their_reviews_when_another_fails(self, tmp_path, monkeypatch, capsys):
+        answers = iter(['(variant { Err = "no licence" })', '(variant { Ok = "created:x" })'])
+        with pytest.raises(typer.Exit) as stopped:
+            self.run(tmp_path, monkeypatch, answer=lambda: next(answers))
+        assert stopped.value.exit_code == 1 and "1 listing(s) failed, 1 ok" in capsys.readouterr().out
+        assert [r["id"] for r in json.loads((tmp_path / "reviews.json").read_text())["reviews"]] == ["llm_chat"]
+
+    def test_no_older_text_stays_when_every_listing_fails(self, tmp_path, monkeypatch):
+        (tmp_path / "reviews.json").write_text("an older release")
+        with pytest.raises(typer.Exit):
+            self.run(tmp_path, monkeypatch, answer='(variant { Err = "no licence" })')
+        assert (tmp_path / "reviews.json").read_text() == ""
+
+    def test_a_file_that_cannot_be_written_stops_it_before_anything_is_sent(self, tmp_path, monkeypatch):
+        with pytest.raises(typer.Exit) as stopped:
+            self.run(tmp_path, monkeypatch, reviews_file=str(tmp_path / "missing" / "reviews.json"))
+        assert stopped.value.exit_code == 2 and self.calls == []
+
+    @pytest.mark.parametrize("kw", [{"reviewer_identity": "rev"}, {"approve": False}])
+    def test_the_commander_is_the_only_reviewer(self, tmp_path, monkeypatch, kw):
+        with pytest.raises(typer.Exit) as stopped:
+            self.run(tmp_path, monkeypatch, **kw)
+        assert stopped.value.exit_code == 2 and self.calls == []
 
 
 class TestWithARelease:
