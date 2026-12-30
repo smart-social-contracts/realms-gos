@@ -132,6 +132,24 @@ def test_a_ledger_that_does_not_answer_its_fee_is_refused_before_anything_change
     assert "tokens" not in ok("setup_state", "frank")["done"]
 
 
+def test_settings_that_leave_the_ledger_out_are_refused_when_another_call_changed_it_meanwhile():
+    """The fee and the decimals are those of the ledger the realm had when it was asked."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    for cid in ("first-ledger", "second-ledger"):
+        ledger(cid, fee=10, decimals=8)
+    ok("setup_step", "frank", step="tokens", accounting_currency="E2E", token_canister_id="first-ledger")
+
+    def moved(*_):
+        Realm["1"].token_canister_id = "second-ledger"
+        return "(8 : nat8)"
+
+    fake_chain.peer("first-ledger", icrc1_fee="(10 : nat)", icrc1_decimals=moved)
+    out = call("realm_configure_tokens", "ctl", accounting_currency="NEW")
+    assert not out["ok"] and "ledger changed" in out["error"]
+    assert (Realm["1"].accounting_currency, Token["NEW"]) == ("E2E", None)
+
+
 def test_a_tokens_step_without_a_ledger_asks_no_ledger():
     world.build()
     ok("setup_step", "ctl", step="install", network="local", founder="frank")

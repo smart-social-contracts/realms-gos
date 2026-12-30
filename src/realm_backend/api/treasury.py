@@ -1317,18 +1317,24 @@ def registered(cls, symbol):
 
 
 def in_use(symbol):
-    """Refuse a move of ``symbol`` to another ledger while a fund holds it on the realm's books or an invoice in it is
-    open (pending or overdue): both are on the ledger it names now, which the realm would no longer read."""
+    """Refuse a move of ``symbol`` to another ledger while a fund holds it on the realm's books, a transfer in it can still
+    be given back to its fund (UNSETTLED) or an invoice in it is open (pending or overdue): all are on the ledger it
+    names now, which the realm would no longer read."""
     held, cursor = [], 1
     while cursor is not None:
         rows, cursor = page(Fund, {"from": cursor})
         held += [f.id for f in rows if (f.balances or {}).get(symbol)]
     if held:
         raise Conflict(f"{symbol} is held by {', '.join(held)} on its ledger: move it before the ledger changes")
+    for status in UNSETTLED:
+        transfer = next((t for t in each(Transfer, "status", status) if t.symbol == symbol), None)
+        if transfer:
+            raise Conflict(f"{transfer.id} in {symbol} is {status} on its ledger: let it end or revert it before the "
+                           "ledger changes")
     for status in ("pending", "overdue"):
         if any(inv.symbol == symbol for inv in each(Invoice, "status", status)):
-            raise Conflict(f"an invoice in {symbol} is {status} on its ledger: settle or cancel it before the ledger "
-                           "changes")
+            raise Conflict(f"an invoice in {symbol} is {status} on its ledger: it is paid there before the ledger "
+                           "changes; a token of another symbol can name the other ledger now")
 
 
 @op("treasury.manage", governed=realm_wide, returns="token")
@@ -1337,7 +1343,7 @@ def token_register(c, args):
     (default 8), ``fee`` (default 0) and ``rounding``, the decimals legislation counts it in (default 2, the cent; at
     most ``decimals``). Omitted options keep their current value. At most 100 tokens. ``ledger`` and ``indexer`` are
     canister ids. A symbol moves to another ledger only while the realm holds none of it on its books and bills
-    nothing in it: its balances and its open invoices are on the ledger it names now."""
+    nothing in it: its balances, its unsettled transfers and its open invoices are on the ledger it names now."""
     old = Token["id", args["symbol"]]
     for key in ("ledger", "indexer"):
         if args.get(key) is not None and not chain.is_principal(args[key]):
@@ -1399,12 +1405,15 @@ def period_open(c, args):
     return {"period": p.id}
 
 
+# The statuses of a transfer that can still be reversed or cancelled, which gives its amount back to its fund.
+UNSETTLED = ("scheduled", "sending", "pending", "unconfirmed")
+
+
 def unsettled_in(p):
     """The ids of the transfers booked in period ``p`` that are still owed (scheduled), in flight (sending), waiting to
     be reverted (pending) or unclear (unconfirmed): each can end with a reversal or a cancellation, which books in the
     period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
-    return [t.id for status in ("scheduled", "sending", "pending", "unconfirmed")
-            for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
+    return [t.id for status in UNSETTLED for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
 
 
 @op("org.manage_budget", governed=realm_wide)

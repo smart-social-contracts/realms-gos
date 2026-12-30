@@ -536,6 +536,8 @@ def ledger_fee(values):
     if wanted != decimals:
         raise Fail(f"the ledger {ledger} counts its token in {decimals} decimals, not {wanted}: set "
                    f"accounting_currency_decimals to {decimals}")
+    if values.get("token_canister_id", Realm["1"].token_canister_id) != ledger:
+        raise Conflict("the realm's ledger changed while this one was asked: send the settings again")
     token = Token["id", values.get("accounting_currency", Realm["1"].accounting_currency) or ""]
     if token and token.ledger and token.ledger != ledger:
         treasury.in_use(token.id)

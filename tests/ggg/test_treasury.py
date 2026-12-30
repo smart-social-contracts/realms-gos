@@ -681,6 +681,22 @@ def test_a_symbol_moves_to_another_ledger_only_while_nothing_is_held_or_billed_i
     assert Token["REALM"].fee == 20
 
 
+@pytest.mark.parametrize("status", treasury.UNSETTLED)
+def test_a_symbol_stays_on_its_ledger_while_a_transfer_can_give_its_fund_the_money_back(status):
+    """A scheduled transfer took the whole balance: no fund holds the symbol, and cancelling it books it again."""
+    setup_finance()
+    fund = treasury.source_fund()
+    treasury.post(None, [("asset", "cash", 50, 0, fund), ("revenue", "fees", 0, 50, fund)], "REALM")
+    t = treasury.reserve(treasury.period(), fund, "carol", "REALM", 50 - Token["REALM"].fee, "grant", "all of it")
+    assert not (fund.balances or {}).get("REALM")
+    t.status = status
+    refused = call("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    assert not refused["ok"] and f"{t.id} in REALM is {status}" in refused["error"], refused
+    t.status = "completed"
+    ok("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    assert Token["REALM"].ledger == "new-ledger"
+
+
 def test_the_realms_currency_moves_to_another_ledger_only_as_any_token_does():
     setup_finance()
     ok("token_register", "bob", symbol="ckUSDC", ledger="ckusdc-ledger")
