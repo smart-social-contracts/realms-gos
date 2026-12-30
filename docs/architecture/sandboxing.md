@@ -64,7 +64,7 @@ sequenceDiagram
 2. The hook runs. It may call the **read** operations it declared, through `realm.call(...)`.
 3. It returns **effects**: a list of `[operation, args]` to apply.
 4. After the subinterpreter is gone, the realm applies each effect through `dispatch`, with origin
-   `codex` and the realm as signer. Cedar checks each one: it must be declared, and the guardrails
+   `codex` and the realm as signer. The permission check tests each one: it must be declared, and the guardrails
    apply.
 5. An effect can refer to the result of an earlier one: `realm.invoice(...)["invoice"]` is the
    placeholder `$eff:0:invoice`, which the realm replaces with the real id.
@@ -126,9 +126,9 @@ def extension_call(c, args):
 ```
 
 (`src/realm_backend/api/extensions.py`, without its docstring.) Unlike a codex, an extension acts **as the user** who
-called it. Each `rpc(...)` is a full operation call: Cedar checks that the user holds the permission and that the
-extension declared the operation. An extension can do less than its user, never more. The extension must be available
-to the user, or the user a controller, who holds every permission.
+called it. Each `rpc(...)` is a full operation call: the permission check tests that the user holds the permission and
+that the extension declared the operation. An extension can do less than its user, never more. The extension must be
+available to the user, or the user a controller, who holds every permission.
 
 The call is signed by whoever signed the outer call (`signer=c.by`). Called by the member, that is the member. Called
 by a delegate, `on_behalf` names the member, so every inner operation goes through the same check of the grant as the

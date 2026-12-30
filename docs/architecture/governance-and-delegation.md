@@ -45,7 +45,7 @@ def user_add(c, args): ...
 When someone calls a governed operation:
 
 - If the governing department's policy is **direct** and the caller decides for that department, the operation runs
-  at once (it is still authorized by Cedar and audited). One of the department's own seats decides for it (GGG
+  at once (it is still authorized and audited). One of the department's own seats decides for it (GGG
   I-ORG-10, I-ORG-15), and so does a seat of a department above it whose policy is direct too, the root included
   (I-ORG-14), or a seat of a department it granted the authority to use the permission with `authority_grant`
   (I-ORG-1). A holder of the permission through any other seat files the call as a proposal of the governing

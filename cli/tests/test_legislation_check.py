@@ -1,8 +1,6 @@
 """``realms legislation check``: a legislation/ tree loaded as the realm loads it, refusals printed as the checker does."""
 
 import json
-import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -728,7 +726,7 @@ def test_cases_belong_to_a_chapter_beside_them(tree):
     assert case_run(tree)[0] == 0
 
 
-# ── The F rules (§6) and the Cedar analysis of the forbids ──
+# ── The F rules (§6) ──
 
 FORBID_HEAD = "from realms.legislation import F, S, above, forbid, overridable, pct, when\n\nclass Tax(above('tax')):\n    capital = overridable(False, legislation='x')\n"
 IBI_CAP = "    cap = forbid('tax_policy_propose', (F.code == 'ibi_urban') & F.rate.is_some() & (F.rate > pct('1.10') + when(S.capital, pct('0.07'))), each='taxes', legislation='x')\n"
@@ -775,7 +773,7 @@ def forbid_in(rule):
         ),
         (
             "forbid('document_share', F.pages + 4611686018427387904 + 4611686018427387904 > 1, legislation='x')",
-            "may overflow Cedar's 64-bit integer even within the fact schema's ranges",
+            "may overflow a 64-bit integer even within the fact schema's ranges",
         ),
         (
             "forbid('codex_revert', F.x == 1, legislation='x')",
@@ -786,7 +784,7 @@ def forbid_in(rule):
 def test_a_forbid_follows_the_f_rules(tree, rule, expected):
     refused_with(tree, forbid_in(rule), expected)
     write(tree, "eu/es/tax.py", FORBID_HEAD + IBI_CAP)
-    assert run(str(tree), "--realm", "eu/es", "--no-analysis").exit_code == 0
+    assert run(str(tree), "--realm", "eu/es").exit_code == 0
 
 
 def test_a_forbid_reads_the_settings_of_its_own_subject_matter_only(tree):
@@ -798,45 +796,13 @@ def test_a_forbid_reads_the_settings_of_its_own_subject_matter_only(tree):
     rule = "forbid('tax_policy_propose', F.rate.is_some() & (F.rate > when(S.notice, 1, 0)), each='taxes', legislation='x')"
     refused_with(tree, forbid_in(rule), "S.notice")
     write(tree, "eu/es/tax.py", forbid_in(rule.replace("S.notice", "S.capital")))
-    assert run(str(tree), "--realm", "eu/es", "--no-analysis").exit_code == 0
+    assert run(str(tree), "--realm", "eu/es").exit_code == 0
 
 
-@pytest.fixture
-def cedar_tools(monkeypatch):
-    """The pinned Cedar CLI and cvc5 (scripts/cedar_tools.sh), when CEDAR_CLI and CVC5 point at them."""
-    pytest.importorskip("cedarpy")
-    cli, cvc5 = os.environ.get("CEDAR_CLI"), os.environ.get("CVC5")
-    if not (cli and cvc5 and os.path.exists(cli) and os.path.exists(cvc5)):
-        pytest.skip(
-            "set CEDAR_CLI and CVC5 to the pinned Cedar CLI and cvc5 (scripts/cedar_tools.sh)"
-        )
-    return cli, cvc5
-
-
-def test_check_proves_the_forbids_agree_with_python_and_never_error(tree, cedar_tools):
+def test_check_binds_the_forbids_of_every_realm_that_runs_them(tree):
     write(tree, "eu/es/tax.py", FORBID_HEAD + IBI_CAP)
     out = run(str(tree), "--realm", "eu/es/vc/46250-valencia")
     assert out.exit_code == 0, out.output
-
-
-def test_check_without_the_cedar_tools_says_what_to_install_and_never_passes_a_forbid_unproved(
-    tree, monkeypatch
-):
-    pytest.importorskip("cedarpy")
-    monkeypatch.delenv("CEDAR_CLI", raising=False)
-    monkeypatch.delenv("CVC5", raising=False)
-    write(tree, "eu/es/tax.py", FORBID_HEAD + IBI_CAP)
-    out = run(str(tree), "--realm", "eu/es")
-    assert (
-        out.exit_code == 2
-        and "scripts/cedar_tools.sh" in out.output
-        and "--no-analysis" in out.output
-    )
-    assert run(str(tree), "--realm", "eu/es", "--no-analysis").exit_code == 0
-    write(
-        tree, "eu/es/tax.py", tax_chapter()
-    )  # no forbid, nothing to prove: no tools needed
-    assert run(str(tree), "--realm", "eu/es").exit_code == 0
 
 
 # ── A compute case: compute_<op> run by the realm's sandbox program on records of GGG's entities ──
@@ -1124,13 +1090,3 @@ def test_a_banned_built_in_is_refused_in_a_setting_too(tree):
     for setting in ("    rate = open('x')\n", "    rate = eval\n"):
         name = setting.split("=")[1].split("(")[0].strip()
         refused_with(tree, tax_chapter(setting), f"{name}: not allowed in a chapter")
-
-
-def test_check_without_cedarpy_says_what_to_install(tree, monkeypatch):
-    monkeypatch.setitem(
-        sys.modules, "cedarpy", None
-    )  # an import of it fails, as where it is not installed
-    write(tree, "eu/es/tax.py", FORBID_HEAD + IBI_CAP)
-    out = run(str(tree), "--realm", "eu/es")
-    assert out.exit_code == 2 and "pip install 'cedarpy==4.12.2'" in out.output
-    assert run(str(tree), "--realm", "eu/es", "--no-analysis").exit_code == 0

@@ -755,9 +755,12 @@ def test_a_codex_that_refuses_every_proposal_is_removed_by_a_member_vote():
     assert Proposal[filed["proposal"]].status == "executed" and LayeredCodex[stays.id].status == "inactive"
 
 def test_the_guardrails_name_no_reserved_operation():
+    import inspect
+
     from realms.legislation import RESERVED
 
-    assert not [name for name in RESERVED if name in auth.GUARDRAILS or name in auth.POLICIES]
+    rules = inspect.getsource(auth).split("PERMITS = (", 1)[1].split("def allowed(", 1)[0]
+    assert "GUARDRAILS = (" in rules and not [name for name in RESERVED if name in rules]
 
 
 def test_a_reserved_operation_and_a_proposal_about_one_are_reserved_and_the_list_is_the_librarys():

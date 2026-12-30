@@ -1,5 +1,5 @@
 """``realms legislation resolve`` (docs/codices/layered-codex.md §12.4): València's codex id, layer paths, flattened
-view (§5.9) and generated Cedar (§5.8), from the records of the tree's own ``releases.json`` or from files in the shape
+view (§5.9) and bound forbids (§5.8), from the records of the tree's own ``releases.json`` or from files in the shape
 of §8. The tree is ``tests/fixtures/legislation/valencia`` in a throw-away git repository (``valencia_repo``).
 """
 
@@ -18,7 +18,7 @@ VALENCIA = "eu/es/vc/46250-valencia"
 SYNC_SOURCES = ("--sync-source", "eu/es/vc", "--sync-source", "eu/es/vc/emshi")
 RATE = {"type": "Long", "optional": True, "min": 0, "max": 100_000_000}
 TAX_ENTRY = {"code": "String", "rate": RATE}
-# The facts of the operations whose forbids the tree declares, in the shape the Cedar generator reads.
+# The facts of the operations whose forbids the tree declares, in the shape the binding reads.
 FACTS = {
     "tax_policy_propose": {"facts": {"policy": "String"}},
     "tax_policy_propose.taxes": {
@@ -61,20 +61,16 @@ tax, as it applies in eu/es/vc/46250-valencia, path eu/es → eu/es/vc/46250-val
   ibi_bonus                 helper                                                eu/es → eu/es/vc/46250-valencia  TRLRHL Art. 74
   large_family_bonus        setting = {"general": 60000000, "special": 90000000}  eu/es/vc/46250-valencia"""
 
-# §5.8: the cap forbid with València's settings folded in (capital and surface transport are true there).
+# §5.8: the cap forbid with València's settings (capital and surface transport are true there).
 IBI_URBAN_CAP = """\
-@id("eu/es/tax/ibi_urban_cap")
-@legislation("TRLRHL Art. 72.3")
-forbid (principal,
-        action in [Realm::Action::"tax_policy_propose.taxes",
-                   Realm::Action::"tax_policy_draft.taxes"],
-        resource)
-  when { context.facts.code == "ibi_urban"
-         && context.facts has rate
-         && context.facts.rate > 1100000
-              + (if true then 70000 else 0)
-              + (if true then 70000 else 0)
-              + (if false then 60000 else 0) };"""
+@id('eu/es/tax/ibi_urban_cap')
+@legislation('TRLRHL Art. 72.3')
+forbid tax_policy_propose.taxes, tax_policy_draft.taxes
+  when ((F.code == 'ibi_urban') & F.rate.is_some() & (F.rate > (1100000 + when(S.capital, 70000, 0) + \
+when(S.surface_public_transport, 70000, 0) + when(S.services_beyond_art26, 60000, 0))))
+  with S.capital = True
+  with S.services_beyond_art26 = False
+  with S.surface_public_transport = True"""
 
 
 @pytest.fixture
@@ -176,19 +172,19 @@ def test_the_realms_own_layer_is_its_folder_at_the_commit_unless_a_file_gives_it
     assert codex(out.output) != codex(resolve(tree, *SYNC_SOURCES).output)
 
 
-def test_with_a_fact_schema_it_prints_the_cedar_of_5_8(tree, tmp_path):
+def test_with_a_fact_schema_it_prints_the_forbids_of_5_8(tree, tmp_path):
     file = tmp_path / "facts.json"
     file.write_text(json.dumps(FACTS))
     out = resolve(tree, *SYNC_SOURCES, "--facts", str(file))
     assert out.exit_code == 0, out.output
-    cedar = out.output.split("\nCedar:\n")[1]
-    assert section(cedar, '@id("eu/es/tax/ibi_urban_cap")') == IBI_URBAN_CAP
+    forbids = out.output.split("\nForbids:\n")[1]
+    assert section(forbids, "@id('eu/es/tax/ibi_urban_cap')") == IBI_URBAN_CAP
 
 
-def test_without_a_fact_schema_it_says_why_there_is_no_cedar(tree):
+def test_without_a_fact_schema_it_says_why_there_are_no_forbids(tree):
     out = resolve(tree, *SYNC_SOURCES)
     assert out.output.endswith(
-        "Cedar:\nnot generated: --facts FILE gives the fact schema the generator reads\n"
+        "Forbids:\nnot bound: --facts FILE gives the fact schema the binding reads\n"
     )
 
 

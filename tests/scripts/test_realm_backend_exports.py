@@ -17,7 +17,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import basilisk_cedar_template as bct  # noqa: E402
+import basilisk_template as bct  # noqa: E402
 import pack_realm_backend as pack  # noqa: E402
 
 MAIN_PY = REPO_ROOT / "src" / "realm_backend" / "main.py"
@@ -61,9 +61,9 @@ def test_basilisk_reads_them_from_main_py():
 
 
 def _pack_with_basilisk_writing(did_text, tmp_path, monkeypatch):
-    """``pack()`` in tmp_path, with basilisk replaced by a stub that writes a Cedar wasm and the given candid.
+    """``pack()`` in tmp_path, with basilisk replaced by a stub that writes a wasm and the given candid.
 
-    The template is not what these tests are about (test_basilisk_cedar_template.py checks it), so its lookup is
+    The template is not what these tests are about (test_basilisk_template.py checks it), so its lookup is
     stubbed too.
     """
     src = tmp_path / "src" / "realm_backend"
@@ -72,13 +72,13 @@ def _pack_with_basilisk_writing(did_text, tmp_path, monkeypatch):
     wasm = tmp_path / "realm_backend.wasm"
 
     def basilisk(cmd, cwd=None, env=None, check=False):
-        wasm.write_bytes(b"\0asm " + bct.CEDAR_ENGINE_MARKER)
+        wasm.write_bytes(b"\0asm" + bct.SANDBOX_MARKER)
         Path(env["CANISTER_CANDID_PATH"]).write_text(did_text)
 
     monkeypatch.setattr(pack, "SRC", src)
     monkeypatch.setattr(pack, "ACTIVE_VARIANT", tmp_path / "build_variant.py")
     monkeypatch.setattr(pack, "WASM", wasm)
-    monkeypatch.setattr(pack, "apply_cedar_template_env", lambda: {})
+    monkeypatch.setattr(pack, "apply_realm_template_env", lambda: {})
     monkeypatch.setattr(pack.subprocess, "run", basilisk)
     return pack.pack(version="test")
 

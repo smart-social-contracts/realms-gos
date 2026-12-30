@@ -285,7 +285,7 @@ def test_a_number_outside_its_range_is_refused_before_anything_is_written(realm,
     ctl = people["ctl"]
     loan = {"lender": "bank-a", "amount": UNIT, "term": {"count": 10, "unit": "year"}, "rate": 1, "fund": "ROADS"}
     loans = ok(realm, "loan_list", ctl, query=True)["loans"]
-    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**128}, {"rate": 2**63}):  # a Rate is a Cedar Long
+    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**128}, {"rate": 2**63}):  # a Rate is a 64-bit Long
         assert refused(realm, "loan_create", ctl, **{**loan, **change})["kind"] == "invalid_argument", change
     assert ok(realm, "loan_list", ctl, query=True)["loans"] == loans
     item = {"concept": "x", "amount": 2**128}

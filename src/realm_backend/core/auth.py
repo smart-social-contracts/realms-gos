@@ -1,46 +1,48 @@
 from core import chain, email_senders, forbids, it_team, poa
-from core.db import Fail, Forbidden, each
+from core.db import Forbidden, each
 
-CONTEXT = {"op": "String", "permission": "String", "user": "String", "signer": "String", "origin": "String",
-           "read": "Bool", "public": "Bool", "signing": "Bool", "delegable": "Bool", "delegated": "Bool",
-           "signer_agent": "Bool", "signer_banned": "Bool", "signer_suspended": "Bool", "covered": "Bool",
-           "declared": "Set<String>", "parties": "Set<String>"}
-SCHEMA = """namespace Realm {
-  entity User = { permissions: Set<String>, banned: Bool };
-  entity Realm;
-  action call appliesTo { principal: [User], resource: [Realm], context: { %s } };
-}""" % ", ".join(f"{k}: {v}" for k, v in CONTEXT.items())
+# A call is allowed when one permit holds and no guardrail refuses it. Each reads the call's context (``authorize``),
+# what the user holds and whether they are banned.
+PERMITS = (
+    # Anyone may call a public operation.
+    lambda c, held, banned: c["public"],
+    # A user who holds the permission, or "all", may call the operation. "all" covers every permission but the Email
+    # senders' (core.email_senders.PERMISSION).
+    lambda c, held, banned: ("all" in held and c["permission"] != "email.deliver") or c["permission"] in held,
+    # A codex may call the operations it declared.
+    lambda c, held, banned: c["origin"] == "codex" and c["op"] in c["declared"],
+)
 
-# Every operation's Cedar action is ``in`` ``call`` (§9.4), so the permits and guardrails cover it too. ``all`` covers
-# every permission but the Email senders' (core.email_senders.PERMISSION).
-POLICIES = """
-permit (principal, action in Realm::Action::"call", resource) when { context.public };
-permit (principal, action in Realm::Action::"call", resource)
-  when { (principal.permissions.contains("all") && context.permission != "email.deliver")
-         || principal.permissions.contains(context.permission) };
-permit (principal, action in Realm::Action::"call", resource)
-  when { context.origin == "codex" && context.declared.contains(context.op) };
-"""
+# The realm's non-negotiable rules. A guardrail beats every permit; nothing at runtime can change them. The last: the
+# Email senders' permission serves an Email sender calling for itself, never a holder of ``all``, a delegate, a codex,
+# an extension, the shell or a task (core.email_senders).
+GUARDRAILS = (
+    # Agents never make signing acts (a judge's ruling, a licence, a freeze).
+    lambda c, held, banned: c["signing"] and c["signer_agent"],
+    # Signing acts are never done under a power of attorney...
+    lambda c, held, banned: c["delegated"] and c["signing"],
+    # ...nor are operations that are not direct (they ask the member each time, or are the member's own)...
+    lambda c, held, banned: c["delegated"] and not c["delegable"],
+    # ...nor anything the grant does not cover.
+    lambda c, held, banned: c["delegated"] and not c["covered"],
+    # Nobody decides a matter they are a party to.
+    lambda c, held, banned: c["user"] in c["parties"] or c["signer"] in c["parties"],
+    # A banned member can still read, but changes nothing.
+    lambda c, held, banned: (banned or c["signer_banned"]) and not c["read"],
+    # A suspended member acts for nobody, and a banned one reads for nobody.
+    lambda c, held, banned: c["delegated"] and c["signer_suspended"] and not c["read"],
+    lambda c, held, banned: c["delegated"] and c["signer_banned"],
+    # Extensions and codices reach only the operations their manifest declares.
+    lambda c, held, banned: c["origin"] in ("extension", "codex") and c["op"] not in c["declared"],
+    lambda c, held, banned: c["permission"] == "email.deliver" and ("all" in held or c["origin"] != "user"
+                                                                     or c["delegated"]),
+)
 
-# The realm's non-negotiable rules. A forbid beats every permit; nothing at runtime can change them. The last: the Email
-# senders' permission serves an Email sender calling for itself, never a holder of ``all``, a delegate, a codex, an
-# extension, the shell or a task (core.email_senders).
-GUARDRAILS = """
-forbid (principal, action, resource) when { context.signing && context.signer_agent };
-forbid (principal, action, resource) when { context.delegated && context.signing };
-forbid (principal, action, resource) when { context.delegated && !context.delegable };
-forbid (principal, action, resource) when { context.delegated && !context.covered };
-forbid (principal, action, resource)
-  when { context.parties.contains(context.user) || context.parties.contains(context.signer) };
-forbid (principal, action, resource) when { (principal.banned || context.signer_banned) && !context.read };
-forbid (principal, action, resource) when { context.delegated && context.signer_suspended && !context.read };
-forbid (principal, action, resource) when { context.delegated && context.signer_banned };
-forbid (principal, action, resource)
-  when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
-forbid (principal, action, resource)
-  when { context.permission == "email.deliver"
-         && (principal.permissions.contains("all") || context.origin != "user" || context.delegated) };
-"""
+
+def allowed(context, held, banned):
+    """The permission decision on a call's ``context``, for a user who holds ``held`` and is ``banned`` or not."""
+    return (not any(rule(context, held, banned) for rule in GUARDRAILS)
+            and any(rule(context, held, banned) for rule in PERMITS))
 
 
 class Denied(Forbidden):
@@ -55,67 +57,16 @@ class SignIn(Denied):
     kind = "unauthenticated"
 
 
-# The generated forbids of a layered codex are asked on their own, apart from the permission decision: the request
-# carries only the operation and its facts, under this origin, which this permit lets through so that only a forbid
-# can refuse it. That is how an accepted proposal's replay meets the legislation's forbids, with no permit or guardrail
-# to deny it (the vote was the permission). Never the permission decision itself, which is the action ``call``.
-FORBIDS_ONLY = ('permit (principal, action in Realm::Action::"call", resource) when { context.origin == "forbids" }\n'
-                '  unless { action == Realm::Action::"call" };\n')
-BLANK = {k: "" if t == "String" else False if t == "Bool" else [] for k, t in CONTEXT.items()}
-BASE = GUARDRAILS + POLICIES
-# What the Cedar engine holds: the realm's own policies, and with a layered codex the generated forbids and the schema
-# they validate against (``forbids``: core.legislation's ``generated``).
-live = {"schema": SCHEMA, "policies": BASE, "forbids": None, "unloaded": frozenset()}
-
-
-def _canister_load(schema, policies):
-    from ic_basilisk_toolkit import cedar
-
-    try:
-        cedar.load(schema, policies)
-    except cedar.CedarError as e:
-        raise Fail(f"the Cedar policies do not validate: {e}")
-
-
-def _canister_decide(principal, action, resource, entities, context):
-    from ic_basilisk_toolkit import cedar
-
-    if not _canister_decide.loaded:
-        load(live["schema"], live["policies"])
-        _canister_decide.loaded = True
-    return cedar.is_authorized(principal, action, resource, entities, context)
-
-
-_canister_decide.loaded = False
-load = _canister_load  # the engine and its parse, which tests replace along with ``decide``
-decide = _canister_decide
+# The forbids of the running codex (core.legislation's ``generated``), or None, and the operations whose forbids are
+# unknown because the codex did not load.
+live = {"forbids": None, "unloaded": frozenset()}
 
 
 def use_forbids(generated=None, unloaded=()):
-    """Put the forbids generated for the codex now running (core.legislation's ``generated``), or none, in force.
-    The engine parses them once, here, and every decision after this evaluates them without parsing again (§9.4); the
-    same forbids again, as when a codex is loaded anew, are not parsed again. Fail when they do not validate: nothing
-    changes. ``unloaded`` names the operations whose forbids are unknown because the codex did not load: they are
-    refused (``refuse_forbidden``)."""
-    if generated is None:
-        if live["forbids"] is not None:
-            live.update(schema=SCHEMA, policies=BASE, forbids=None)
-            _canister_decide.loaded = False  # the realm's own policies are parsed again at the next decision
-        live["unloaded"] = frozenset(unloaded)
-        return
-    policies = BASE + FORBIDS_ONLY + generated["policies"]
-    if not (_canister_decide.loaded and live["policies"] == policies and live["schema"] == generated["schema"]):
-        load(generated["schema"], policies)
-    live.update(schema=generated["schema"], policies=policies, forbids=generated, unloaded=frozenset())
-    _canister_decide.loaded = True
-
-
-def check_forbids(generated):
-    """Install step 5: whether the engine accepts the forbids generated for a codex, parsed and validated strictly
-    against their schema. The policies in force stay in force."""
-    load(generated["schema"], BASE + FORBIDS_ONLY + generated["policies"])
-    if _canister_decide.loaded:  # the engine holds the codex just checked: put the running policies back
-        load(live["schema"], live["policies"])
+    """Put the forbids of the codex now running (core.legislation's ``generated``), or none, in force. ``unloaded``
+    names the operations whose forbids are unknown because the codex did not load: they are refused
+    (``refuse_forbidden``)."""
+    live.update(forbids=generated, unloaded=frozenset(() if generated is not None else unloaded))
 
 
 # What a suspended member keeps, of their member profile alone, whatever it holds besides: what concerns only
@@ -349,10 +300,7 @@ def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None
         "parties": sorted({q for p in spec["parties"](args) for q in (p, p.removeprefix("User:"))})
         if spec["parties"] else [],
     }
-    entities = [{"uid": {"type": "Realm::User", "id": user},
-                 "attrs": {"permissions": sorted(held), "banned": banned}, "parents": []},
-                {"uid": {"type": "Realm::Realm", "id": "1"}, "attrs": {}, "parents": []}]
-    if not decide(f'Realm::User::"{user}"', 'Realm::Action::"call"', 'Realm::Realm::"1"', entities, context):
+    if not allowed(context, held, banned):
         raise Denied(*reason(name, spec, context, held))
     return grant.id if grant else ""
 
@@ -362,7 +310,7 @@ def refuse_forbidden(user, name, spec, args, proposal):
     request on the operation's action, and one per element of each list a forbid ranges over. It follows ``authorize``
     for every origin, a replay among them, where ``proposal`` is the proposal being executed. With no forbid on
     ``name``, or none may be asked of it, nothing is. A refusal names the forbids that fired, the id and citation of
-    each, found only then."""
+    each."""
     in_force = live["forbids"]
     if in_force is None and not live["unloaded"]:
         return
@@ -376,12 +324,10 @@ def refuse_forbidden(user, name, spec, args, proposal):
         raise Denied(f"{name} is forbidden by the legislation, which does not load: revert the codex to use it")
     if in_force is None:
         return
-    entities = [{"uid": {"type": "Realm::User", "id": user}, "attrs": {"permissions": [], "banned": False}, "parents": []},
-                {"uid": {"type": "Realm::Realm", "id": "1"}, "attrs": {}, "parents": []}]
     for action, label, facts in forbids.requests(name, spec, args, proposal, in_force["targeted"], in_force["types"]):
-        context = {**BLANK, "op": name, "origin": "forbids", "facts": facts}
-        if not decide(f'Realm::User::"{user}"', f'Realm::Action::"{action}"', 'Realm::Realm::"1"', entities, context):
-            raise Denied(f"{name} is forbidden by the legislation: {label}{refused_by(legislation.firing(action, facts))}")
+        fired = forbids.firing(in_force["forbids"], action, facts)
+        if fired:
+            raise Denied(f"{name} is forbidden by the legislation: {label}{refused_by(fired)}")
 
 
 def refuse_forbidden_action(user, action):
@@ -393,9 +339,9 @@ def refuse_forbidden_action(user, action):
     refuse_forbidden(user, action["op"], ops()[action["op"]], action.get("args") or {}, "")
 
 
-def refused_by(firing):
-    """``: refused by <id> (<citation>)`` for the forbids that fired (core.legislation.firing), or nothing."""
-    by = ", ".join(f["id"] + (f" ({f['legislation']})" if f["legislation"] else "") for f in firing)
+def refused_by(fired):
+    """``: refused by <id> (<citation>)`` for the forbids that fired (core.forbids.firing), or nothing."""
+    by = ", ".join(f.id[:200] + (f" ({f.legislation[:200]})" if f.legislation else "") for f in fired[:8])
     return f": refused by {by}" if by else ""
 
 

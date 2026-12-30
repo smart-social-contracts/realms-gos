@@ -1,7 +1,7 @@
 """The marketplace packs on the plain template of the ic-basilisk it pins, by sha256, checked on every use.
 
 Left to itself basilisk takes whatever it cached in ~/.config/basilisk/<version>/, unchecked. Every marketplace build
-(scripts/up.sh, release.yml, scripts/marketplace_candid.py) names the pinned one instead (basilisk_cedar_template)."""
+(scripts/up.sh, release.yml, scripts/marketplace_candid.py) names the pinned one instead (basilisk_template)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import basilisk_cedar_template as bct  # noqa: E402
+import basilisk_template as bct  # noqa: E402
 
 FAKE = b"\0asm plain template"
 
@@ -87,7 +87,7 @@ def test_on_an_empty_cache_the_command_prints_the_path_alone(home, tmp_path, mon
 def test_a_shell_build_stops_unless_the_template_is_a_file():
     for path in ("scripts/up.sh", ".github/workflows/release.yml"):
         text = (REPO_ROOT / path).read_text()
-        at = text.index('MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"')
+        at = text.index('MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_template.py marketplace)"')
         assert '[ -f "$MARKETPLACE_TEMPLATE" ] ||' in text[at:at + 400], path
 
 
@@ -95,7 +95,7 @@ def test_the_command_prints_nothing_and_fails_when_the_template_does_not_check_o
     cached = bct.marketplace_template_cache_path()
     cached.parent.mkdir(parents=True)
     cached.write_bytes(FAKE)
-    proc = subprocess.run([sys.executable, str(REPO_ROOT / "scripts/basilisk_cedar_template.py"), "marketplace"],
+    proc = subprocess.run([sys.executable, str(REPO_ROOT / "scripts/basilisk_template.py"), "marketplace"],
                           capture_output=True, text=True, env={"HOME": str(home)})
     assert proc.returncode != 0 and proc.stdout == "" and "not the pinned" in proc.stderr
 
@@ -107,7 +107,7 @@ def test_every_shell_build_of_the_marketplace_names_the_pinned_template(path):
     assert builds
     for at in builds:
         before = text[max(0, at - 800):at]
-        assert 'MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"' in before
+        assert 'MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_template.py marketplace)"' in before
         assert 'BASILISK_TEMPLATE_WASM="$MARKETPLACE_TEMPLATE"' in before
 
 

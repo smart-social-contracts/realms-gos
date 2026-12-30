@@ -41,7 +41,7 @@ export const userProfiles = derived(
     $state => $state.profiles
 );
 
-// Department membership on the active quarter (not Cedar profiles).
+// Department membership on the active quarter (not permission profiles).
 export const userDepartments = derived(
     profileState,
     $state => $state.departments

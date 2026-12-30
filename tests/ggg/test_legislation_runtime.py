@@ -634,7 +634,7 @@ def test_a_uses_chain_deeper_than_eight_is_refused_at_build_and_eight_calls_run(
             "chapters": [{"source": TOWN, "subject_matter": f"step{i}", "sha256": store.checksum(step_chapters(10)[(TOWN, f"step{i}")])}
                          for i in range(10)]}
     out = legislation.build(plan, sources)
-    assert out["views"] == {} and out["cedar"] is None
+    assert out["views"] == {} and out["forbids"] is None
     assert out["errors"][0].startswith("uses chain step0 → step1 → step2 → step3 → step4 → step5 → step6 → step7 → step8 → step9 "
                                        "is 9 calls deep: calls between subject matters stop at depth 8")
     codex = layered({**step_chapters(8), (TOWN, "realm"): '''
@@ -921,7 +921,7 @@ def test_a_codex_whose_guards_refuse_every_proposal_cannot_block_a_revert():
     assert (LayeredCodex[first.id].status, LayeredCodex[blocker.id].status) == ("active", "reverted")
 
 
-def test_build_returns_the_views_the_errors_and_the_cedar():
+def test_build_returns_the_views_the_errors_and_the_forbids():
     chapters = {("eu/es", "procedure"): ES_PROCEDURE, (TOWN, "procedure"): "from realms.legislation import above\n"
                 "class Procedure(above('procedure')):\n    def working_days_after(self, day, n):\n        pass\n"}
     sources = {store.checksum(t): t for t in chapters.values()} | {store.checksum(CALENDAR): CALENDAR}
@@ -938,7 +938,7 @@ def test_build_returns_the_views_the_errors_and_the_cedar():
     out = legislation.build({"realm": TOWN, "layers": [TOWN], "calendars": [],
                              "chapters": [{"source": TOWN, "subject_matter": "tax", "sha256": store.checksum(forbid)}]},
                             {store.checksum(forbid): forbid})
-    assert out["errors"] == [] and '@id("x/town/tax/cap")' in out["cedar"] and "context.facts.rate > 1100000" in out["cedar"]
+    assert out["errors"] == [] and "@id('x/town/tax/cap')" in out["forbids"] and "(F.rate > 1100000)" in out["forbids"]
 
 
 def test_the_flattened_view_of_every_subject_matter_is_a_public_read():

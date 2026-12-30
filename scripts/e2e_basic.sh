@@ -28,7 +28,7 @@ PY
 {
   export PYTHONHASHSEED=0
   CANISTER_CANDID_PATH="$PWD/src/realm_backend/realm_backend.did" python3 scripts/pack_realm_backend.py --variant test
-  template=$(python3 scripts/basilisk_cedar_template.py marketplace)
+  template=$(python3 scripts/basilisk_template.py marketplace)
   [ -f "$template" ]
   BASILISK_TEMPLATE_WASM="$template" CANISTER_CANDID_PATH="$NET/artifacts/marketplace_backend.did" \
     python3 -m basilisk marketplace_backend src/marketplace_backend/main.py

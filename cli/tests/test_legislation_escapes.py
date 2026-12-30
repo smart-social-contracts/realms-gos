@@ -230,7 +230,7 @@ def test_a_hook_cannot_change_an_upper_forbid_at_run_time():
 # three-argument form built an int or str subclass with a ``__str__`` or ``__iter__`` of its own
 # (the dunder spelled as U + U + 'str' + U + U), S1 accepted it as data, and the generator wrote
 # ``str(value)`` into the Cedar: ``rate > 1 && false``, or a whole policy under Spain's @id. A
-# chapter's ``type`` now takes one argument, and every door of the SDK and the generator takes the
+# chapter's ``type`` now takes one argument, and every door of the SDK and the binding takes the
 # exact types only.
 INJECTION_SPAIN = (
     "from realms.legislation import F, S, above, forbid, overridable, pct\n"
@@ -270,7 +270,7 @@ TAX_FACTS = {
 
 
 @pytest.mark.parametrize("name", sorted(INJECTIONS))
-def test_no_cedar_is_injected_through_a_setting_or_a_literal(name):
+def test_nothing_is_injected_through_a_setting_or_a_literal(name):
     c = Codex(
         ["eu/es", "x/town"],
         realm="x/town",
@@ -278,17 +278,14 @@ def test_no_cedar_is_injected_through_a_setting_or_a_literal(name):
         facts=TAX_FACTS,
     )
     c.load("eu/es", "tax", INJECTION_SPAIN)
-    before = c.cedar()
+    before = c.listing()
     with pytest.raises(
         Refused,
         match="type\\(name, bases, dict\\) is not allowed in a chapter|no nested classes|type\\(\\) of a class is not allowed",
     ):
         c.load("x/town", "tax", INJECTIONS[name])
-    assert c.cedar() == before and before.count('@id("eu/es/tax/ibi_urban_cap")') == 1
-    assert (
-        "context.facts.rate > 1300000 };" in before
-        and 'context.facts.code == "ibi_urban"' in before
-    )
+    assert c.listing() == before and before.count("@id('eu/es/tax/ibi_urban_cap')") == 1
+    assert "with S.cap = 1300000\n" in before and "with S.name = 'ibi_urban'\n" in before
 
 
 # The security review before wave 3 (realms-gos#512). One instance runs every layer's code of a subject matter in a call, so a
@@ -618,7 +615,7 @@ def test_an_sdk_value_refuses_a_delete_and_keeps_its_attribute(what):
 def test_every_sdk_class_that_refuses_a_store_refuses_a_delete():
     import importlib
 
-    names = ("calendar", "cedar", "chapter", "codex", "context", "expressions", "marks", "periods", "rates", "sealed")
+    names = ("binding", "calendar", "chapter", "codex", "context", "expressions", "marks", "periods", "rates", "sealed")
     modules = [importlib.import_module(f"realms.legislation.{name}") for name in names]
     classes = [value for module in modules for value in vars(module).values()
                if isinstance(value, type) and value.__module__ == module.__name__ and "__setattr__" in vars(value)]

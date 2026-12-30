@@ -77,7 +77,7 @@ def prune(did: str) -> str:
 
 
 def build_did() -> str:
-    from basilisk_cedar_template import apply_marketplace_template_env  # beside this script, as generate_declarations
+    from basilisk_template import apply_marketplace_template_env  # beside this script, as generate_declarations
 
     with tempfile.TemporaryDirectory() as scratch:
         generated = Path(scratch) / "marketplace_backend.did"

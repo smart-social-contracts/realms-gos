@@ -11,8 +11,8 @@ chapter's own subject matter), literals (int, str, bool, lists of those, ``pct()
 
 The operators ``& | ~`` are and, or, not; ``== != < <= > >=`` compare; ``+ -`` are integer arithmetic.
 Python's own ``and``, ``or``, ``not`` and chained comparisons cannot be redefined, so a node refuses to
-become a bool (rule 2). Every node is immutable; the tree is data, read by ``cedar`` to write the
-Cedar text and evaluated here for tests (rule 7).
+become a bool (rule 2). Every node is immutable; the tree is data, which ``binding`` hands across
+the sandbox, and the realm evaluates it here (rule 7).
 
 **Polarity.** A Period comparison (``F.p > months(6)``) is true, in the forbid's sense, for a deadline
 in another unit: it counts towards the forbid firing. The same holds for a comparison whose arithmetic
@@ -20,7 +20,7 @@ reads facts (``F.rate + F.surcharge > x``) when a fact lies outside the range th
 (rule 9: a forbid never errors, so the facts are bounded before the arithmetic runs). Under an odd
 number of ``~`` such a node is written and evaluated the other way round, so that the ``~`` above it
 still makes "another unit" or "out of range" count towards the forbid. ``evaluate`` carries that
-polarity down the tree exactly as the Cedar generator writes it. Neither node can be the condition of
+polarity down the tree. Neither node can be the condition of
 ``when()``: inside arithmetic it has no polarity.
 """
 
@@ -35,13 +35,13 @@ ORDERED = ("<", "<=", ">", ">=")
 
 
 def fits(n):
-    """Whether an integer is a Cedar Long (signed 64 bits)."""
+    """Whether an integer fits a signed 64-bit integer."""
     return I64_MIN <= n <= I64_MAX
 
 
 def literal(value, what="a literal"):
     """``value`` as a Literal node, or a refusal: int, str, bool or Period only (rule 1), and an int
-    that fits Cedar's 64-bit integer."""
+    that fits a 64-bit integer."""
     if isinstance(value, Expr):
         return value
     if type(value) in (bool, int, str, Period):
@@ -52,7 +52,7 @@ def literal(value, what="a literal"):
         )
     if isinstance(value, float):
         raise LegislationError(
-            f'{value!r}: no floats in a forbid, Cedar has none; write a rate as pct("1.10") (rule 1)'
+            f'{value!r}: no floats in a forbid; write a rate as pct("1.10") (rule 1)'
         )
     if isinstance(value, (list, tuple)):
         raise LegislationError(f"{what} is one value; a list belongs in F.x.in_([...])")
@@ -154,7 +154,7 @@ class Expr(metaclass=Sealed):
 
 
 class Literal(Expr):
-    """A value a rule names: an int that fits Cedar's 64-bit integer, a str, a bool, a Period, or a
+    """A value a rule names: an int that fits a 64-bit integer, a str, a bool, a Period, or a
     tuple of str or of int (for ``in_()``). Every node checks its own arguments here, not only in the
     method that builds it, so a node made another way holds nothing a chapter could not write.
     """
@@ -172,19 +172,19 @@ class Literal(Expr):
                 or not all(type(v) is str or fits(v) for v in value)
             ):
                 raise LegislationError(
-                    "a list holds strings, or integers that fit Cedar's 64-bit integer, at least one"
+                    "a list holds strings, or integers that fit a 64-bit integer, at least one"
                 )
         elif kind in (bool, str):
             pass
         elif kind is int:
             if not fits(value):
                 raise LegislationError(
-                    f"{value} does not fit Cedar's 64-bit integer (rule 1)"
+                    f"{value} does not fit a 64-bit integer (rule 1)"
                 )
         elif kind is Period:
             if not fits(value.count):
                 raise LegislationError(
-                    f"{value!r}: a Period's count must fit Cedar's 64-bit integer"
+                    f"{value!r}: a Period's count must fit a 64-bit integer"
                 )
         else:
             raise LegislationError(
@@ -249,8 +249,8 @@ class Fact(Expr):
 
 
 class Setting(Expr):
-    """``S.<name>``: a setting of the chapter's own subject matter, as it resolves in this realm. The Cedar
-    generator folds its value in, or leaves it open as ``context.settings`` in the generic mode.
+    """``S.<name>``: a setting of the chapter's own subject matter, as it resolves in this realm: the bound
+    forbid carries its value.
     """
 
     __slots__ = ("name",)
@@ -564,7 +564,7 @@ def when(cond, then, otherwise=0):
 
 def as_period(value):
     """``(count, unit)`` of a Period, or of the record GGG stores (``{"count", "unit"}``); None for
-    anything else. The unit stays the string it is: Cedar compares it as one, and any unit the rule
+    anything else. The unit stays the string it is, compared as one, and any unit the rule
     does not name is "another unit"."""
     if isinstance(value, Period):
         return value.count, value.unit

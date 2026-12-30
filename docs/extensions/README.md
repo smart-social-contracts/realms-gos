@@ -31,7 +31,7 @@ its manifest declares:
 
 - From the UI, `realm.read(...)` / `realm.run(...)` reach only these operations, as the user.
 - From the backend, `rpc(...)` reaches only these operations, as the user.
-- Cedar checks both conditions on every call: the operation is declared, and the user holds its
+- The permission check tests both conditions on every call: the operation is declared, and the user holds its
   permission (see [Authorization](../architecture/authorization.md)).
 
 So an extension can do less than its user, never more, and a reviewer reads one list to see what

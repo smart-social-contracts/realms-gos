@@ -23,8 +23,7 @@
 | **Extension** | A feature package: a UI, an optional sandboxed backend, and the operations it may call. See [extensions](extensions/README.md). |
 | **Declared operations** | The `operations` an extension manifest lists; the only ones it can call. |
 | **Sandbox** | A fresh Python subinterpreter, with an instruction budget and an allow-list of actions, that runs codex and extension code. |
-| **Cedar** | The policy language and engine that authorizes every call. See [authorization](architecture/authorization.md). |
-| **Guardrail** | A Cedar `forbid` rule that nothing at runtime can override. |
+| **Guardrail** | A rule of `core/auth.py`'s permission check that refuses a call whatever its permits, and that nothing at runtime can override. See [authorization](architecture/authorization.md). |
 | **Origin** | Where a call comes from: `user`, `extension`, `codex`, `replay`, `shell`. |
 | **Quarter** | One realm backend canister in a federation. Each holds its own users. |
 | **Capital** | The quarter that publishes the shared codex and admits quarters. |

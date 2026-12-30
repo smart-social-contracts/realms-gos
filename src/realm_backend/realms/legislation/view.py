@@ -12,8 +12,8 @@ no lower layer changes::
 ``layers`` are the layers that define the name, top to bottom. The last one's definition applies, except
 for an ``extension``, where every layer's runs or merges. A setting row also has its resolved
 ``value`` and, in each layer, the value as it stands after that layer (for an extension, the merge so
-far). A forbid's expression is not part of the view: its Cedar, with the realm's settings folded in,
-comes with the ``F`` language (S2, #484).
+far). A forbid's expression is not part of the view: its text, with the realm's settings, is
+``Codex.listing()``.
 """
 
 from realms.legislation.context import plain

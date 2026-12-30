@@ -43,7 +43,7 @@ All documentation is in [`docs/`](docs/README.md):
 
 | | |
 |---|---|
-| [Architecture](docs/architecture/README.md) | Canisters, operations, Cedar, sandboxing, governance, federation, trust |
+| [Architecture](docs/architecture/README.md) | Canisters, operations, authorization, sandboxing, governance, federation, trust |
 | [Design choices](docs/architecture/design-choices.md) | The criteria behind the design |
 | [GGG](docs/ggg/README.md) | The standard: every entity, operation and rule |
 | [Extensions](docs/extensions/README.md) | Build, test and publish an extension |

@@ -286,7 +286,7 @@ if [ "$ENV" = local ] && [ "$PUBLISH_ONLY" = 0 ] && [ "$SKIP_BUILD" = 0 ]; then
   (cd "$REALMS_DIR"
    CANISTER_CANDID_PATH="$PWD/src/realm_backend/realm_backend.did" \
      python3 scripts/pack_realm_backend.py --variant "$BUILD_VARIANT"
-   MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"  # pinned and checked, or stop
+   MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_template.py marketplace)"  # pinned and checked, or stop
    [ -f "$MARKETPLACE_TEMPLATE" ] || die "marketplace template $MARKETPLACE_TEMPLATE is not a file: basilisk would pack on its own"
    BASILISK_TEMPLATE_WASM="$MARKETPLACE_TEMPLATE" PYTHONHASHSEED=0 CANISTER_CANDID_PATH="$PWD/src/marketplace_backend/marketplace_backend.did" \
      python3 -m basilisk marketplace_backend src/marketplace_backend/main.py
