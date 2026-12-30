@@ -13,7 +13,6 @@ codex go on, and a second upgrade changes nothing of it.
 
 import json
 import os
-import pathlib
 
 import mock_ledger
 import pytest
@@ -21,13 +20,12 @@ from pic import CONTROLLER, Canister
 from test_upgrade_chain import ENTITIES, JSON_AS_TEXT, LISTS, RATE_LIMIT, UNEXPORTED, export, lost, ok, same_in_ggg_json
 
 RELEASES = [w for w in os.environ.get("REALM_RELEASE_WASMS", "").split(os.pathsep) if w]
-CODICES = pathlib.Path(__file__).resolve().parents[2] / "codices" / "codices"
 PERIOD = {"department": "Works", "period": "2026-12"}
 HOUR = 3600
 # What members and officers read about what this test seeds, beside test_upgrade_chain's lists.
 READS = LISTS + (("transfer_list", "ctl", {}), ("task_list", "ctl", {}), ("codex_status", "ctl", {}),
                  ("treasury_view", "ctl", {}))
-# The fields this release adds to rows an earlier release wrote, and what such a row reads for each.
+# The fields v0.8.3 added to rows an earlier release wrote, and what such a row reads for each.
 NEW_FIELDS = """import json
 from ggg import Codex, Member, Transfer, Treasury
 print(json.dumps({
@@ -42,16 +40,15 @@ NOT_EXPORTED = ("RealmSecret", "MemberEmail")
 COUNTS = "import json, ggg\nprint(json.dumps({n: getattr(ggg, n).count() for n in %r if hasattr(ggg, n)}))" % (NOT_EXPORTED,)
 
 
-def codex_of(name, version=None):
-    folder = CODICES / name
-    manifest = json.loads((folder / "manifest.json").read_text())
-    return {"manifest": {**manifest, "version": version or manifest["version"]},
-            "source": (folder / "backend" / "hooks.py").read_text()}
+def codex_of(version):
+    """A codex that changes nothing in how the realm decides: under dominion or its like, the next install is a vote."""
+    return {"manifest": {"id": "house", "version": version, "name": "House", "codex_api_version": 2, "hooks": ["init"]},
+            "source": "from ggg_sdk import hook\n\n@hook\ndef init(args):\n    return {}\n"}
 
 
 def seed(realm, people):
     """A launched realm of three members, an invoice to Alice, the department Works with its fund ROADS and four paid
-    seats (Alice holds two, one of each salary), dominion restored after its version 99.0.0 replaced it, and a task that tells
+    seats (Alice holds two, one of each salary), a codex restored after its version 99.0.0 replaced it, and a task that tells
     Alice of each new week every hour. Returns the checksum of the active codex."""
     founder, ctl, alice, bob, mallory = (people[n] for n in ("founder", "ctl", "alice", "bob", "mallory"))
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
@@ -75,8 +72,8 @@ def seed(realm, people):
     realm.shell("from ggg import Fund\nf = Fund['ROADS']\nf.balances = {**(f.balances or {}), 'DOM': 1_000_000}")
     paid = ok(realm, "payroll_run", ctl, **PERIOD)
     assert paid["seats"] == 4 and {t["status"] for t in paid["transfers"]} == {"completed"}, paid
-    first = ok(realm, "codex_install", ctl, **codex_of("dominion"))["codex"]
-    ok(realm, "codex_install", ctl, **codex_of("dominion", "99.0.0"))
+    first = ok(realm, "codex_install", ctl, **codex_of("1.0.0"))["codex"]
+    ok(realm, "codex_install", ctl, **codex_of("99.0.0"))
     assert ok(realm, "codex_revert", ctl)["codex"] == first
     ok(realm, "task_create", ctl, name="weekly-note", steps=[{"op": "notification_send", "wait": 0, "args": {
         "recipient": f"User:{alice}", "title": "Week", "body": "A new week"}}])
@@ -105,7 +102,9 @@ def upgraded(request, wasm_of, people):
     checksum = seed(realm, people)
     realm.wait(RATE_LIMIT)
     realm.upgrade()  # the release over itself: its schema is stored now
+    fields = realm.shell(NEW_FIELDS)
     before = {**snapshot(realm, people, json.loads(realm.shell(ENTITIES))), "transfers": payroll_transfers(realm),
+              "fields": json.loads(fields) if fields.startswith("{") else None,  # a release without them answers an error
               "executions": int(realm.shell(EXECUTIONS)), "codex": checksum}
     upgrade(realm, wasm_of("production"))
     return realm, before
@@ -152,9 +151,12 @@ def test_every_row_and_every_read_is_kept(upgraded, people):
 
 
 def test_no_json_field_reads_as_text_and_the_new_fields_read_their_defaults(upgraded):
-    realm, _ = upgraded
+    realm, before = upgraded
     assert json.loads(realm.shell(JSON_AS_TEXT)) == []
     new = json.loads(realm.shell(NEW_FIELDS))
+    if before["fields"]:
+        assert new == before["fields"]
+        return
     assert new["Transfer"] == [["", 0]]  # the release's payroll named no seat and no salary
     assert all(schedules == {} for schedules in new["Codex"]) and new["Codex"]
     assert all(done == [] for done in new["Treasury"])
@@ -179,8 +181,7 @@ def test_a_payroll_of_the_running_period_pays_nobody_twice(upgraded, people):
 def test_the_task_runs_on_and_the_restored_codex_stays(upgraded, people):
     realm, before = upgraded
     status = ok(realm, "codex_status", people["ctl"], query=True)
-    version = codex_of("dominion")["manifest"]["version"]
-    assert (status["codex"]["checksum"], status["codex"]["version"]) == (before["codex"], version)
+    assert (status["codex"]["checksum"], status["codex"]["version"]) == (before["codex"], "1.0.0")
     runs = int(realm.shell(EXECUTIONS))
     assert runs >= before["executions"]
     realm.wait(HOUR + 60)
