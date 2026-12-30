@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CONFIG, TEST_BUILD, TEST_MODE, readFlag, runtimeSetting } from './config.ts';
+import { CONFIG, TEST_BUILD, TEST_MODE, readFlag, runtimeSetting, webAddress } from './config.ts';
 
 // /canister_ids.js is what Casals writes at deploy time; the build env is empty
 // under Casals, so every canister id the SPA needs must come from here.
@@ -27,11 +27,17 @@ describe('runtimeSetting', () => {
   });
 });
 
-// The forum is deployed on its own schedule: a dist with no forum_url in its
-// canister_ids.js must not link to it.
 describe('CONFIG.forum_url', () => {
   it('is empty when canister_ids.js does not name a forum', () => {
     assert.equal(CONFIG.forum_url, '');
+  });
+
+  it('is a web address or nothing', () => {
+    assert.equal(webAddress('https://forum.staging.realmsgos.org'), 'https://forum.staging.realmsgos.org');
+    assert.equal(webAddress('http://forum.local.localhost:8421'), 'http://forum.local.localhost:8421');
+    for (const v of ['', '$env.forum_url', 'https://$env.forum_host', 'forum.realmsgos.org', 'javascript:alert(1)']) {
+      assert.equal(webAddress(v), '', v);
+    }
   });
 });
 

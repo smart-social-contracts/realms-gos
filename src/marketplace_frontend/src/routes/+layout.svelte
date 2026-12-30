@@ -103,7 +103,7 @@ $: routeIsActive = (path) => {
       <span class="hero-chrome-label">{$_('landing.what_is_this')}</span>
     </a>
     {#if CONFIG.forum_url}
-      <a class="hero-chrome-btn" href={CONFIG.forum_url} title={$_('nav.forum')}>
+      <a class="hero-chrome-btn hero-chrome-forum" href={CONFIG.forum_url} title={$_('nav.forum')}>
         <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 5h11v8H8l-4 3z" />
           <path d="M18 9h2v11l-4-3H9v-1" />
@@ -377,7 +377,8 @@ $: routeIsActive = (path) => {
     -webkit-text-size-adjust: 100%;
   }
   .hero-chrome > * { pointer-events: auto; min-width: 0; }
-  .hero-chrome-about { justify-self: start; }
+  .hero-chrome-about { justify-self: start; max-width: 100%; }
+  .hero-chrome-label { overflow: hidden; text-overflow: ellipsis; }
   .hero-chrome .lang { justify-self: end; }
   .hero-chrome-btn.hero-chrome-icon {
     width: 2.25rem;
@@ -659,6 +660,7 @@ $: routeIsActive = (path) => {
     }
     .hero-chrome-btn { height: 2rem; padding: 0 0.65rem; font-size: 0.75rem; }
     .hero-chrome-btn.hero-chrome-icon { width: 2rem; padding: 0; }
+    .hero-chrome-forum .hero-chrome-label { display: none; }
     .bar {
       flex-wrap: nowrap;
       height: 52px;

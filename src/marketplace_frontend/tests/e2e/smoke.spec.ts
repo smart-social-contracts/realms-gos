@@ -129,6 +129,12 @@ test.describe('marketplace_frontend smoke', () => {
     const button = page.locator('.hero-chrome').getByRole('link', { name: 'Forum' });
     await expect(button).toHaveAttribute('href', 'https://forum.staging.realmsgos.org');
     await button.click({ trial: true });
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/?locale=fr');
+    await expect(button).toBeVisible();
+    const about = await page.locator('.hero-chrome-about').boundingBox();
+    expect(about!.x + about!.width).toBeLessThanOrEqual((await button.boundingBox())!.x);
   });
 
   test('extensions page renders search input, sort dropdown, and verified-only filter', async ({ page }) => {

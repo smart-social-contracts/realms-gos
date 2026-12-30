@@ -36,6 +36,10 @@ export function runtimeSetting(key: string, ids: unknown = (globalThis as any)._
   return typeof v === 'string' && v.trim() !== '' ? v.trim() : '';
 }
 
+export function webAddress(v: string): string {
+  return /^https?:\/\/[^$\s]+$/.test(v) ? v : '';
+}
+
 function canisterId(runtimeKey: string, ...envKeys: string[]): string {
   return runtimeSetting(runtimeKey) || pick(...envKeys);
 }
@@ -99,8 +103,7 @@ export const CONFIG = {
   portal_url: pick('VITE_PORTAL_URL'),
   realms_version: pick('VITE_REALMS_VERSION'),
 
-  // Linked from the nav only on a site whose canister_ids.js names its forum.
-  forum_url: runtimeSetting('forum_url'),
+  forum_url: webAddress(runtimeSetting('forum_url')),
 };
 
 /** My Purchases stays visible but inert. On for staging/demo/test unless overridden. */
