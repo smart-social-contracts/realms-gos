@@ -521,8 +521,12 @@ def ledger_fee(values):
     """The fee of the ledger the realm's currency is paid through, when ``values`` change the currency or its ledger
     and the realm has a ledger then; else None. The ledger's ``icrc1_decimals`` is read beside it, and decimals other
     than the ledger's are refused: an amount counts the ledger's base units, so the realm's currency counts in the same
-    decimals as its ledger. Asked before anything changes, because a call to another canister keeps what was written
-    before it even when the operation then fails. A generator."""
+    decimals as its ledger. A currency that is a token already moves to another ledger only as in ``token_register``.
+    Asked before anything changes, because a call to another canister keeps what was written before it even when the
+    operation then fails. A generator."""
+    from api import treasury
+    from ggg import Token
+
     ledger = values.get("token_canister_id", Realm["1"].token_canister_id)
     if not (set(values) & set(CURRENCY) and ledger):
         return None
@@ -532,6 +536,9 @@ def ledger_fee(values):
     if wanted != decimals:
         raise Fail(f"the ledger {ledger} counts its token in {decimals} decimals, not {wanted}: set "
                    f"accounting_currency_decimals to {decimals}")
+    token = Token["id", values.get("accounting_currency", Realm["1"].accounting_currency) or ""]
+    if token and token.ledger and token.ledger != ledger:
+        treasury.in_use(token.id)
     return fee
 
 
@@ -787,7 +794,8 @@ def realm_configure_tokens(c, args):
     """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``accounting_currency_rounding`` (the
     decimals legislation counts it in, at most its decimals; unset, 2), ``token_canister_id``, ``nft_canister_id`` and
     ``shared_tokens_json``. A quarter refuses the accounting currency, its decimals and ``shared_tokens_json``: its
-    capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step."""
+    capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step, and
+    moves to another ledger only while the realm holds none of it and bills nothing in it, as in ``token_register``."""
     fee = yield from ledger_fee(args)
     reply = configure(FIELDS["tokens"], args)
     register_currency(fee)
