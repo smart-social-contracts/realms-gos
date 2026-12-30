@@ -2,7 +2,7 @@
 
 A canister keeps the layout of its records at each upgrade, and refuses the next one when it adds a field without a
 default to a record with no ``migrate()``. A canister only installed keeps none, so a fresh install never shows it.
-``released_schemas.json`` holds the layouts of v0.7.0 (production) and v0.8.3-rc7 (staging).
+``released_schemas.json`` holds the layouts of v0.7.0, v0.8.3-rc7 and v0.8.3 (production and staging since December 2026).
 Add a release's layout when it is deployed.
 """
 

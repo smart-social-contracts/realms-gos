@@ -16,5 +16,5 @@ Usage:
 from . import realm as realm
 from . import registry as registry
 
-__version__ = "0.8.3"
+__version__ = "0.9.0-rc1"
 __all__ = ["realm", "registry", "__version__"]
