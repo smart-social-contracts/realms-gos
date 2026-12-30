@@ -1,4 +1,4 @@
-"""Upgrades to this release from the releases realms run today: v0.8.2 and the candidate v0.8.3-rc7.
+"""Upgrades to this release from the releases realms run today: v0.8.2 and v0.8.3.
 
 ``REALM_RELEASE_WASMS`` names their wasms (each release's ``realm-backend-<tag>.wasm.gz``, unpacked), separated by
 ``os.pathsep``; the module skips without it. Each realm is seeded through its release's own API: members, an invoice,
