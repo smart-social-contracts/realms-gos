@@ -549,10 +549,23 @@ OLD_TOKEN_REFUSED = '(record { error = opt "insufficient balance"; block_index =
     ("(" + "opt " * 2000 + "null)", ("unconfirmed", None)),
 ])
 def test_outcome_trusts_only_a_definite_answer(reply, expected):
-    assert treasury.outcome(reply) == expected
+    assert treasury.outcome(reply) == treasury.outcome(reply, dated=True) == expected
+
+
+DUPLICATE = "(variant { Err = variant { Duplicate = record { duplicate_of = 7 : nat } } })"
+
+
+@pytest.mark.parametrize("reply, dated", [
+    (DUPLICATE, ("completed", "7")),
+    ("(variant { Err = variant { Duplicate = record { duplicate_of = true } } })", ("unconfirmed", None)),
+    ("(variant { Err = variant { Duplicate } })", ("unconfirmed", None)),
+])
+def test_a_repeat_of_a_transfer_with_a_date_is_the_one_in_the_block_it_names(reply, dated):
+    assert treasury.outcome(reply, dated=True) == dated and treasury.outcome(reply) == ("failed", None)
 
 
 @pytest.mark.parametrize("reply, status, roads", [("(variant { Ok = 7 : nat })", "completed", 40),
+                                                  (DUPLICATE, "completed", 40),
                                                   ("(variant { Err = variant { BadFee = record { expected_fee = 10 : nat } } })", "failed", 100),
                                                   (OLD_TOKEN_PAID, "unconfirmed", 40),
                                                   (OLD_TOKEN_REFUSED, "unconfirmed", 40),
@@ -566,6 +579,7 @@ def test_transfer_booked_by_the_ledgers_answer(reply, status, roads):
     t = Transfer["TR-1"]
     assert (out["status"], t.status, funds()["ROADS"]) == (status, status, roads) and balanced()
     assert t.reply == ("" if status == "failed" else reply[:200])
+    assert t.ledger_tx == ("7" if status == "completed" else "")
     if status == "unconfirmed":
         assert "cannot show whether it arrived" in call("transfer_revert", "bob", transfer=t.id)["error"]
         assert len({e.transaction for e in t.ledger_entries}) == 1

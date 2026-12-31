@@ -126,11 +126,12 @@ def by_hash(value):
     return {candid.idl_hash(k) if isinstance(k, str) else k: v for k, v in value.items()}
 
 
-def outcome(reply):
+def outcome(reply, dated=False):
     """How a ledger answered a payout: ``(status, ledger_tx)``. The ledger speaks the standard ICRC-1 result.
     ``completed``: ``Ok`` with the block index. ``failed``: ``Err``; only then did the ledger certainly not move the
     tokens. Anything else is ``unconfirmed``: the tokens may have left, so the books must not be reversed until
-    someone checks the ledger."""
+    someone checks the ledger. A transfer sent with a ``created_at_time`` (``dated``) that the ledger answers with
+    ``Duplicate`` is ``completed`` in the block it names."""
     try:
         (answer,) = candid.Reader(reply).args()
     except Exception:  # a hostile reply can also overflow or recurse; whatever goes wrong, the answer is unclear
@@ -142,6 +143,10 @@ def outcome(reply):
     if is_block_index(ok):
         return "completed", str(ok)
     if candid.idl_hash("Err") in fields:
+        err = by_hash(fields[candid.idl_hash("Err")])
+        if dated and candid.idl_hash("Duplicate") in err:
+            block = by_hash(err[candid.idl_hash("Duplicate")]).get(candid.idl_hash("duplicate_of"))
+            return ("completed", str(block)) if is_block_index(block) else ("unconfirmed", None)
         return "failed", None
     return "unconfirmed", None
 
@@ -455,7 +460,7 @@ def send(t):
     except Exception as e:  # noqa: BLE001  a reject, a timeout among them: nothing says the money did not leave
         reply, status, tx = str(e), "unconfirmed", None
     else:
-        status, tx = outcome(reply)
+        status, tx = outcome(reply, dated=True)
     t = find(Transfer, t.id)  # read again: the instance read before the call cannot see a reversal made meanwhile
     if t.status == "sending" or (t.status == "unconfirmed" and status != "unconfirmed"):
         if status == "failed":
