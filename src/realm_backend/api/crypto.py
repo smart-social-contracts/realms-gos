@@ -1,6 +1,6 @@
-from core import auth, chain, ic_keys, language
+from core import auth, chain, ic_keys, language, texts
 from core.candid import quote
-from core.db import Conflict, Fail, Forbidden, Unavailable, deref, find, next_id, page_by, view
+from core.db import Conflict, Fail, Forbidden, Unavailable, deref, find, indexed_ids, next_id, page_by, view
 from ggg import Department, Dispatch, Document, External, KeyEnvelope
 from core.op import op
 from core.pending import named, principals, quoted
@@ -24,6 +24,11 @@ KEYS_A_DAY_PAST_HALF = 3
 # What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
 # cycles stops answering and is later deleted with its data.
 KEY_FLOOR = 1_000_000_000_000
+# The wrapped keys a member keeps at the ``user:`` scopes of theirs, all together: each is a row of the realm. One given
+# before the realm counted them (KeyEnvelope.owner) counts once it is given again.
+USER_KEYS_MAX = 1_000
+# A wrapped key's length: one wrapped for a principal (IBE) is about 340 hex digits.
+WRAPPED_MAX = 2_048
 # The keys each member had derived today, and all of them together, on the heap: an upgrade starts the day's count again.
 derived = {"day": -1, "by": {}, "total": 0}
 
@@ -85,11 +90,27 @@ def key_permission(args):
     return "document.manage" if of_a_document(args.get("scope")) else "self.data_manage"
 
 
+def owner_of(scope):
+    return scope.split(":")[1] if scope.startswith("user:") else ""
+
+
+def refuse_more_keys(scope, keys):
+    """Refuse ``keys`` longer than WRAPPED_MAX, and those at a ``user:`` scope whose owner would then keep more than
+    USER_KEYS_MAX."""
+    if any(len(principal) > texts.SHORT or not isinstance(wrapped, str) or len(wrapped) > WRAPPED_MAX
+           for principal, wrapped in keys.items()):
+        raise Fail(f"keys maps a principal to a wrapped key of at most {WRAPPED_MAX} characters")
+    new = sum(1 for p in keys if KeyEnvelope["id", f"{scope}|{p}"] is None)
+    if owner_of(scope) and new + len(indexed_ids(KeyEnvelope, "owner", owner_of(scope), 1, USER_KEYS_MAX)) > USER_KEYS_MAX:
+        raise Conflict(f"a member keeps at most {USER_KEYS_MAX} keys at scopes of their own: take some away first "
+                       "(crypto_revoke)")
+
+
 def grant(scope, keys, by):
     for principal, wrapped in keys.items():
         e = KeyEnvelope["id", f"{scope}|{principal}"] or KeyEnvelope(id=f"{scope}|{principal}", scope=scope,
                                                                principal=principal)
-        e.wrapped_dek, e.granted_by, e.at = wrapped, by, chain.now()
+        e.wrapped_dek, e.granted_by, e.at, e.owner = wrapped, by, chain.now(), owner_of(scope)
     return sorted(keys)
 
 
@@ -183,8 +204,10 @@ def granting(user, args, grant):
     title="Give someone a key")
 def crypto_grant(c, args):
     """Store wrapped keys at ``scope``: ``keys`` maps principal to wrapped key. Replaces earlier wraps. At a document's
-    key scope it takes ``document.manage``, as document_share does."""
+    key scope it takes ``document.manage``, as document_share does. A member keeps at most USER_KEYS_MAX at scopes of
+    their own."""
     manager(args["scope"], c.user)
+    refuse_more_keys(args["scope"], args["keys"])
     return {"granted": grant(args["scope"], args["keys"], c.user)}
 
 

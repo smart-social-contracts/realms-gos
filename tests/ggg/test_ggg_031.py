@@ -9,7 +9,7 @@ import pytest
 import fake_chain
 import ggg_api
 import world
-from api import taxes, treasury
+from api import filings, taxes, treasury
 from core import localtime, op, ranges
 from ggg import (Attribute, Department, FederalVote, FilingMessage, Human, Land, License, Quarter, Realm, Request, Token,
                  Transfer)
@@ -139,7 +139,7 @@ def filed(by="alice"):
     return f"Request:{ok('request_file', by, kind='access_to_information', body={'asks_for': 'minutes'})['request']}"
 
 
-def test_story_a_filing_is_routed_taken_given_and_talked_about():
+def test_story_a_filing_is_routed_taken_given_and_talked_about(monkeypatch):
     ref = filed()
     rid = ref.split(":")[1]
     assert "only whoever routes filings" in denied("filing_route", "mallory", filing=ref, department="Civil Registry")
@@ -170,6 +170,10 @@ def test_story_a_filing_is_routed_taken_given_and_talked_about():
     assert [m["id"] for m in page["messages"]] == [m1] and page["next"]
     assert [m["id"] for m in ok("filing_messages", "bob", filing=ref)["messages"]] == [m1, m2]
     assert "only the filer" in denied("filing_messages", "mallory", filing=ref)
+    monkeypatch.setattr(filings, "MESSAGES_MAX", 2)
+    ok("filing_message", "alice", filing=ref, body="DOC-9")  # one of the two there is the department's
+    assert "you wrote 2 messages" in call("filing_message", "alice", filing=ref, body="DOC-9")["error"]
+    ok("filing_message", "bob", filing=ref, body="DOC-9")
 
 
 def test_a_document_of_a_filing_is_not_implemented_yet():

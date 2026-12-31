@@ -2800,6 +2800,11 @@
     "kind": "property",
     "type": "String"
    },
+   "owner": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "principal": {
     "has_default": false,
     "kind": "property",

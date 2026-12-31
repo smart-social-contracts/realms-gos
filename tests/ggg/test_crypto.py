@@ -65,6 +65,26 @@ def test_key_scopes_decide_who_grants():
     assert ok("crypto_access", "alice", scope="user:alice:private")["principals"] == ["alice"]
 
 
+def test_a_member_keeps_a_limited_number_of_keys_at_scopes_of_their_own(monkeypatch):
+    from api import crypto
+
+    world.build()
+    monkeypatch.setattr(crypto, "USER_KEYS_MAX", 2)
+    ok("crypto_grant", "bob", scope="user:bob:private", keys={"bob": "env:b", "claude-conn": "env:c"})
+    ok("crypto_grant", "bob", scope="user:bob:private", keys={"bob": "env:new"})  # one kept already, given again
+    more = dict(scope="user:bob:letters", keys={"bob": "env:l"})
+    assert "at most 2" in call("crypto_grant", "bob", **more)["error"] and KeyEnvelope.count() == 2
+    ok("crypto_grant", "bob", scope="dept:Civil Registry:roster", keys={"bob": "env:r"})  # not one of their own
+    ok("crypto_grant", "alice", scope="user:alice:private", keys={"alice": "env:a"})
+    ok("crypto_revoke", "bob", scope="user:bob:private", principals=["claude-conn"])
+    ok("crypto_grant", "bob", **more)
+    for scope, keys in (("user:bob:private", {"bob": "e" * 2_049}), ("user:bob:private", {"bob": 5}),
+                        ("user:bob:private", {"b" * 257: "env"}),
+                        ("user:bob:" + "s" * 256, {"bob": "env"})):
+        assert "characters" in call("crypto_grant", "bob", scope=scope, keys=keys)["error"]
+    ok("crypto_grant", "bob", scope="user:bob:private", keys={"bob": "e" * 2_048})
+
+
 def test_the_keys_of_a_document_take_the_documents_own_permission_at_its_key_scope():
     """A seat in the document's department makes its holder a manager of the department's key scopes, but the key scope
     of a document takes document.manage too, as document_share and document_revoke do."""
