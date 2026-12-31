@@ -33,6 +33,7 @@ import typer
 
 from .. import release_assets
 from ...scripts.safe_tar import UnsafeArchive, extract_tar
+from ...scripts.verify_release_files import NotTheRelease, signed_by
 from ..realm_api import call_op, outcome
 from ..utils import console, get_project_root
 from ..runlog import get_run_log
@@ -2208,19 +2209,36 @@ def _download_release_file(url: str, dest: Path) -> Path:
     return dest
 
 
+# The key that signs the releases, by its fingerprint (release-verify.yml checks the same one), and where it is published
+RELEASE_KEY = "6B7B038DEB77849F1F615E67CA38831314D6AA09"
+RELEASE_KEY_URL = ("https://raw.githubusercontent.com/smart-social-contracts/.github/"
+                   "2af93c7c80c384bfa28abf363f25f2f181df172e/pgp-key.asc")
+
+
 def _release_checksums(tag: str, work: Path, *, repo: str = REALMS_RELEASE_REPO) -> Dict[str, str]:
-    """{asset name: sha256} from the release's ``checksums-<tag>.txt``; a list that cannot be read stops the deploy."""
+    """{asset name: sha256} from the release's ``checksums-<tag>.txt``; a list that cannot be read, or that the release
+    key did not sign, stops the deploy. It needs gpg."""
     url = release_assets.asset_url("checksums.txt", tag, repo=repo)
-    console.print(f"  download {url}")
+    listing, signature, key = work / f"checksums-{tag}.txt", work / f"checksums-{tag}.txt.asc", work / "pgp-key.asc"
     try:
-        with urllib.request.urlopen(url, timeout=60) as resp:
-            text = resp.read(1 << 20).decode("utf-8")
+        for source, dest in ((url, listing), (f"{url}.asc", signature), (RELEASE_KEY_URL, key)):
+            console.print(f"  download {source}")
+            with urllib.request.urlopen(source, timeout=60) as resp:
+                dest.write_bytes(resp.read(1 << 20))
+        sums = release_assets.parse_checksums(listing.read_text(encoding="utf-8"))
     except Exception as exc:
         raise StageError("deploy", f"Could not read the release's checksums {url}: {exc}; nothing was installed") from exc
-    sums = release_assets.parse_checksums(text)
     if not sums:
         raise StageError("deploy", f"{url} lists no files; nothing was installed")
-    (work / f"checksums-{tag}.txt").write_text(text, encoding="utf-8")
+    home = work / "gnupg"
+    home.mkdir(mode=0o700)
+    try:
+        subprocess.run(["gpg", "--homedir", str(home), "--no-autostart", "--batch", "--quiet", "--import", str(key)],
+                       check=True, capture_output=True)
+        signed_by(listing, signature, RELEASE_KEY, home=home)
+    except (NotTheRelease, OSError, subprocess.CalledProcessError) as exc:
+        raise StageError("deploy", f"The signature of {url} could not be checked with gpg: {exc}; nothing was "
+                                   "installed") from exc
     return sums
 
 
@@ -2351,7 +2369,7 @@ def deploy_standalone_realm(
     slug: str,
 ) -> Tuple[str, str]:
     """Mint realm_backend + realm_frontend from a GitHub release. Returns IDs. Both files must be the ones the
-    release's checksums list, or nothing is installed."""
+    release's signed checksums list, or nothing is installed."""
     tag = standalone_release_tag(version)
     backend_url, frontend_url = standalone_artifact_urls(tag)
     work = Path(tempfile.mkdtemp(prefix=f"realms-standalone-{slug}-"))
