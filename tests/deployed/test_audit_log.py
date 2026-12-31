@@ -1,5 +1,5 @@
-"""The audit log on the real wasm (realms-gos#672, finding F2): once it holds EVENTS_KEPT events, every update that records
-one drops the oldest, and that must cost an update next to nothing. It cost about 20 M instructions, as much as the
+"""The audit log on the real wasm (realms-gos#672, finding F2): once it holds EVENTS_KEPT events of a kind, every update that
+records one drops the oldest of them, and that must cost an update next to nothing. It cost about 20 M instructions, as much as the
 cheapest updates (Entity.delete looks through the relations of all 93 entity classes, and the row is loaded first):
 profile_update was 26 M at 1,990 events and 47 M at 2,030.
 
@@ -22,16 +22,16 @@ PREVIOUS = os.environ.get("REALM_PREVIOUS_BUILD_WASM")
 FROM_A5135EB6 = os.environ.get("REALM_PREVIOUS_COMMIT", "").startswith("a5135eb6")
 KEPT = 2000
 BELOW, ABOVE, FAR_ABOVE = 1900, 2030, 3020  # events recorded when an update is measured
-# What an update may cost more in a full log than in one that is not, in instructions. Measured: profile_update is
-# 26.2 M at 1,990 events, 28.1 M at 2,030 and 28.2 M at 3,020, and dropping an event (Event.forget) is 1.7 M. Entity.delete
-# made it 47 M.
-MARGIN = 3_000_000
+# What an update may cost more in a full log than in one that is not, in instructions. Measured: 2.8 M, of which 2.0 M drop
+# the event (Event.forget); 3.9 M when that names a grant, and 5.9 M when it also comes from a release that named no kind.
+# Entity.delete made it 21 M.
+MARGIN = 7_000_000
 FILL_BATCH = 500  # events one shell message records: it may spend 40 B instructions, an event costs about 15 M
 
 FILL = """
 from core import op
 for i in range({count}):
-    op.audit("profile_update", "{user}", "{user}", "user", {{"nickname": "Ali"}}, {{}}, grant="{grant}")
+    op.audit("profile_update", "{user}", "{user}", "replay", {{"nickname": "Ali"}}, {{}}, grant="{grant}")
 """
 SPENT = """
 import json
@@ -39,7 +39,7 @@ from core.op import call
 spent = []
 for i in range(5):
     start = ic.performance_counter(0)
-    out = call("profile_update", {{"nickname": "Ali" + str(i)}}, user="{user}")
+    out = call("profile_update", {{"nickname": "Ali" + str(i)}}, user="{user}", origin="replay")
     spent.append(ic.performance_counter(0) - start)
     assert out["ok"], out
 print(json.dumps(sorted(spent)[2]))  # the median: the first call of a message pays for what the others find loaded
@@ -77,7 +77,8 @@ def held(realm):
 
 
 def record_until(realm, recorded, user, grant=""):
-    """Record events, by the audit log's own function, until ``recorded`` have been."""
+    """Record events, by the audit log's own function, until ``recorded`` have been: a vote's, which count with those of a
+    release that names no kind."""
     while (missing := recorded - held(realm)["recorded"]) > 0:
         shell(realm, FILL, count=min(missing, FILL_BATCH), user=user, grant=grant)
 
@@ -86,9 +87,11 @@ def update_cost(realm, user):
     return shell(realm, SPENT, user=user)
 
 
-def dropped_remain(realm, up_to):
-    """The ids below ``up_to``, which the log has dropped, of which a row or an alias is left."""
-    return shell(realm, LEFT, first=1, last=up_to)
+def older_ones_left(realm, listed):
+    """Whether the events ``listed`` after the last KEPT are of another kind, and no row or alias of any other is left."""
+    older = [int(e["id"]) for e in listed[KEPT:]]
+    return (all(e["origin"] != "replay" for e in listed[KEPT:])
+            and shell(realm, LEFT, first=1, last=int(listed[KEPT - 1]["id"])) == older[::-1])
 
 
 def events_newest_first(realm):
@@ -124,10 +127,10 @@ def test_an_update_costs_the_same_in_a_full_log_as_in_one_that_is_not(realm, cos
 def test_the_log_holds_its_last_events_in_order_and_nothing_of_the_older_ones(realm):
     state = held(realm)
     listed = events_newest_first(realm)
-    assert state["held"] == KEPT
-    assert [int(e["id"]) for e in listed] == list(range(state["recorded"], state["recorded"] - KEPT, -1))
+    assert state["held"] == len(listed)
+    assert [int(e["id"]) for e in listed[:KEPT]] == list(range(state["recorded"], state["recorded"] - KEPT, -1))
     assert listed[0]["op"] == "profile_update" and listed[0]["at"] >= listed[-1]["at"]
-    assert not dropped_remain(realm, state["recorded"] - KEPT + 1)  # no row, no alias of an event that was dropped
+    assert older_ones_left(realm, listed)
 
 
 def test_dropping_an_event_from_a_full_log_costs_a_fraction_of_an_update(realm, costs):
@@ -161,16 +164,16 @@ def upgraded(request, wasm_of, people):
 
 def test_the_log_of_the_previous_release_is_read_as_before_after_the_upgrade(upgraded):
     before = upgraded.state
-    assert before["held"] == KEPT and before["granted"] == 3
     listed = events_newest_first(upgraded)
-    assert [int(e["id"]) for e in listed] == list(range(before["recorded"], before["recorded"] - KEPT, -1))
-    assert [e["grant"] for e in listed[-3:]] == ["D-1"] * 3
+    assert before["held"] == len(listed) and before["granted"] == 3
+    assert [int(e["id"]) for e in listed[:KEPT]] == list(range(before["recorded"], before["recorded"] - KEPT, -1))
+    assert [e["grant"] for e in listed[KEPT - 3:KEPT]] == ["D-1"] * 3
 
 
 def test_updates_after_the_upgrade_drop_its_events_cheaply_and_leave_nothing_of_them(upgraded, people, costs):
     spent = update_cost(upgraded, people["alice"])  # five updates: the three events of the grant and two more are dropped
     costs.report("profile_update in a full log, after an upgrade", spent)
     assert spent <= upgraded.before + MARGIN, (spent, upgraded.before)
-    state = held(upgraded)
-    assert state["held"] == KEPT and state["granted"] == 0
-    assert not dropped_remain(upgraded, state["recorded"] - KEPT + 1)
+    state, listed = held(upgraded), events_newest_first(upgraded)
+    assert state["held"] == len(listed) and state["granted"] == 0
+    assert older_ones_left(upgraded, listed)

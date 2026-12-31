@@ -181,6 +181,15 @@ def permissions(principal, seated=None):
     return held
 
 
+def anyones(permission):
+    """Whether nobody has to give ``permission`` to a caller for them to hold it: none, one over what is their own
+    (``self.``), or one that joining gives."""
+    from ggg import UserProfile
+
+    member = UserProfile["member"]
+    return not permission or permission.startswith("self.") or permission in (member.allowed_to or [] if member else [])
+
+
 def sees_members_view(principal):
     """Whether ``principal`` reads what the realm shows its members beyond what it publishes (``realm.data_view``): who
     voted how on a proposal, and the codex's failures and install jobs."""

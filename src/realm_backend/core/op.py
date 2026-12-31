@@ -9,7 +9,7 @@ from core import poa
 from core import ranges
 from core import surrogates
 from core import texts
-from core.db import Fail, Forbidden, bounded, each, writes
+from core.db import Fail, Forbidden, bounded, each, indexed_ids, writes
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
@@ -23,7 +23,10 @@ RECORDED_IN_LOG = ("external_report", "enforcement_record")
 ALWAYS_AUDITED = ("shell",) + RECORDED_IN_LOG
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
-EVENTS_KEPT = 2000
+EVENTS_KEPT = 2000  # of each of the audit log's RINGS
+RINGS = ("open", "codex", "given")
+RELAYED = ("quarter.sync", "link.sync", "email.deliver")  # what a canister or a sender reports of what members did
+BY_STAFF = ("filing_route", "filing_assign")  # public operations that ask themselves whether the caller handles filings
 # The longest the arguments of a call may be, as JSON, for the audit log to keep them: it keeps only their names past it.
 AUDIT_ARGS_MAX = 2000
 # Basilisk stubs the `types` module.
@@ -38,7 +41,7 @@ class Call:
     delegate that prepared the call, when the member approved it from a pending action: the call is the member's own.
     ``root`` is the origin of the outermost call: what a task's step runs through the shell or an extension is still a
     task's. ``quiet`` is set by an operation that found nothing to change, which leaves no audit event: the quarters' hourly
-    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing. A call from
+    reports would otherwise fill the log, which keeps EVENTS_KEPT events of a kind, with reports that changed nothing. A call from
     an extension's backend names the ``extension`` and the operations it ``declared``."""
 
     def __init__(self, user, by, origin, proposal="", grant="", legacy=False, prepared_by="", root=""):
@@ -101,7 +104,7 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
     range over the list judge each of them.
     only_reads -> for an update that changes nothing: it calls another canister, which a ``read`` (a query) cannot. It
     is authorized like any call, but it leaves no audit event and runs no legislation, as a read does: a page that reads
-    through it at every view must not fill the audit log, which keeps only EVENTS_KEPT events.
+    through it at every view must not fill the audit log, which keeps only EVENTS_KEPT events of a kind.
     """
     def wrap(fn):
         if fn.__name__ in OPS:  # a second registration would replace the first one's secret=, permission, governed= silently
@@ -221,7 +224,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         def audited(out):
             # A call that wrote nothing, called no other canister, set no timer and handed out nothing the log keeps
             # secret changed nothing: it leaves no audit event, whoever made it, so that repeating it cannot push real
-            # events out of the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may
+            # events out of the log, which keeps EVENTS_KEPT of a kind. The shell's is always kept: the code it runs may
             # read anything.
             changed = waited or writes() != mark or chain.outbound() != calls
             if not call.quiet and (changed or name in ALWAYS_AUDITED or redacted(name, out, args) != out):
@@ -448,15 +451,55 @@ def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
     if len(json.dumps(kept)) > AUDIT_ARGS_MAX:
         kept = {"keys": sorted(kept)}
     shown = {k: v for k, v in redacted(name, out, args).items() if isinstance(v, (str, int, bool))}
-    newest = Event.max_id() + 1
+    newest, kind = Event.max_id() + 1, ring(name, origin, args)
     Event(id=str(newest), op=name, user=user, by=by, origin=origin, args=kept, result=bounded(shown),
-          at=chain.now(), grant=grant or None, prepared_by=prepared_by)
-    Event.forget(str(newest - EVENTS_KEPT))
+          at=chain.now(), grant=grant or None, prepared_by=prepared_by, ring=kind)
+    make_room(kind)
     return str(newest)
 
 
+def ring(name, origin, args):
+    """The one of the audit log's RINGS that keeps the event of a call: ``open`` for a call whose permission nobody has to
+    give (auth.anyones) or that is RELAYED, ``codex`` for what the codex does, ``given`` for the rest, a vote's action and
+    what the staff of a department does with a filing included. Each keeps its own last EVENTS_KEPT events."""
+    spec = ops().get(name)
+    if origin == "codex":
+        return "codex"
+    if origin == "replay" or spec is None or name in BY_STAFF:
+        return "given"
+    needed = auth.permission_needed(spec, args)
+    return "open" if needed in RELAYED or auth.anyones(needed) else "given"
+
+
+def make_room(kind):
+    """Drop the oldest event of the ring ``kind`` once it holds more than EVENTS_KEPT."""
+    from ggg import Event
+
+    earlier = events_before_rings() if kind == "given" else []
+    if Event.count_by("ring", kind) + len(earlier) > EVENTS_KEPT:
+        Event.forget(str((earlier or indexed_ids(Event, "ring", kind, 1, 1))[0]))
+
+
+def events_before_rings():
+    """The ids of the events that a release without rings recorded, which count as ``given``: the log's first, one after
+    the other."""
+    from ggg import Event
+
+    many = Event.count() - sum(Event.count_by("ring", kind) for kind in RINGS)
+    first = int(Event.load_some(1, 1)[0]._id) if many > 0 else 0
+    return range(first, first + many)
+
+
+def event_ids():
+    """The ids of the events the audit log holds, newest first: with gaps, since each ring drops its own."""
+    from ggg import Event
+
+    return sorted([*events_before_rings(), *(i for kind in RINGS for i in indexed_ids(Event, "ring", kind, 1, EVENTS_KEPT))],
+                  reverse=True)
+
+
 def oldest_event():
-    """The oldest event the audit log still holds, or None."""
+    """The event since which the audit log holds every one, or None: a ring may hold older ones."""
     from ggg import Event
 
     return Event[str(max(1, Event.max_id() - EVENTS_KEPT + 1))]

@@ -214,7 +214,7 @@ in only when a member moved into or out of one since the capital last took it (a
 a row only where a field differs, and a quarter does the same with the directory, the zones and its settings, so a sync
 that changes nothing writes nothing but the quarter's `last_sync` on the capital. A report that changed nothing worth a
 note (the same, or a population that moved by less than a step, or another census) leaves no audit event either: every
-quarter reports every hour, and the audit log keeps only `EVENTS_KEPT` events.
+quarter reports every hour, and the audit log keeps only `EVENTS_KEPT` events of a kind.
 
 What a quarter shows of another quarter is therefore as of that row's last change: its `last_sync`, not that of its last
 sync (a row that carried it would change at every sync), and its population, the one the row last told the quarters (a

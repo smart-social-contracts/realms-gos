@@ -283,7 +283,7 @@ Realms GOS also differs from the model in what it keeps:
   makes no call to another realm. A vote refused at the end of the vote leaves the proposal `failed`;
 - `Quarter.compliance` is written by the capital when a quarter reports the layered codex it runs, and a minute
   after the capital switches codex (§9.5 of the layered codex); it reads `Unknown` until a quarter has reported one;
-- only the last 2,000 events are kept, and older ones are deleted rather than archived (I-EXT-4).
+- only the last 2,000 events of each kind (`Event.ring`) are kept, and older ones are deleted rather than archived (I-EXT-4).
 
 A realm created before attributes and requests existed keeps the `member` profile it stored, which lacks
 `attribute.submit` and `request.file`: its admins add both with `profile_edit` (`profile: member`, `allowed_to` the

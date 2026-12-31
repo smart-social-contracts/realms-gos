@@ -201,9 +201,10 @@ A page may hold fewer rows than `count` when a filter drops some; keep going unt
 
 Every successful call of a non-read operation is stored as an `Event`: operation, user, signer,
 origin, arguments and the plain fields of the result, with secrets (`code`, `private_data`,
-`payload`, `ciphertext`) removed. The latest 2,000 events are kept: each new event drops the one that falls out,
-with `Event.forget`, about 1.7 M instructions (`Entity.delete` would cost 20 M here). Read them with `events`
-(permission `realm.monitor`).
+`payload`, `ciphertext`) removed. The log keeps the latest 2,000 events of each of three kinds (`Event.ring`): calls
+whose permission nobody has to be given (public, `self.*`, or in the member profile) and what quarters, linked realms and
+Email senders report, what the codex does, and the rest. Each new event drops the one of its kind that falls out, with `Event.forget`, about 1.7 M instructions
+(`Entity.delete` would cost 20 M here). Read them with `events` (permission `realm.monitor`).
 
 ## Calling operations from Python
 

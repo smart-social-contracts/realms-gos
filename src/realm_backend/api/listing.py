@@ -66,7 +66,7 @@ def members():
 def realm_numbers(c, args):
     """The realm's counts, for anyone: its ``members`` (the active ones, in all its quarters), its ``proposals``,
     ``proposals_open`` (in their vote) and ``votes``; ``active``, the members who acted in the last ACTIVE_DAYS days, and
-    ``active_since``, how far back that count reaches (the audit log keeps the latest EVENTS_KEPT events, and a query
+    ``active_since``, how far back that count reaches (every one of the latest EVENTS_KEPT events is in the audit log, and a query
     runs a bounded number of instructions, so a busy realm's reaches less far); its ``departments`` (``name``,
     ``description``); the ``zones`` it defined, as a registry shows them; its ``tenders_open`` (calls open for bids) and
     its court ``cases``. A demo realm that shows a head count of its own (``demo_population``) gives it as ``members``,
@@ -97,8 +97,8 @@ def acted_lately():
     """How many members acted in the last ACTIVE_DAYS days, and since when the count tells: the cut-off, or the time of
     the oldest event it read when it does not reach that far. A member acted when an operation ran for them (``user``).
 
-    It reads the audit log from the newest event back, and stops at the cut-off, at the end of the log (it keeps
-    EVENTS_KEPT events), or once the message has run ACTIVE_UNTIL instructions: a busy realm's count then reaches less
+    It reads the audit log from the newest event back, and stops at the cut-off, after the
+    latest EVENTS_KEPT events, which the log always holds, or once the message has run ACTIVE_UNTIL instructions: a busy realm's count then reaches less
     far back, and says so, where the read used to fail. What it reads is bounded per event too: the stored row, not an
     Event built from it, and each user's membership once (``is_member``). Measured on the local capital of 85 quarters,
     2 Dec 2026: an Event built from its row costs about 2.1 million instructions, the row alone 0.33 million, and
