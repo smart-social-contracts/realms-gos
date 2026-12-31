@@ -42,6 +42,21 @@ def by_alias(entity_cls, key):
     return entity_cls[entity_cls.__alias__, str(key)]
 
 
+def refuse_unfit(row, **values):
+    """Raise unless each of ``values`` is what its field of ``row`` takes, as writing it would."""
+    for name, value in values.items():
+        field = getattr(type(row), name)
+        if value is not None and not (isinstance(value, field.type) and (not field.validator or field.validator(value))):
+            raise ValueError(f"Invalid value for {name}: {value}")
+
+
+def set_all(row, **values):
+    """Write ``values`` to ``row``, all of them or none."""
+    refuse_unfit(row, **values)
+    for name, value in values.items():
+        setattr(row, name, value)
+
+
 # ---------------------------------------------------------------------------
 # Listings
 # ---------------------------------------------------------------------------

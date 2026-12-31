@@ -24,7 +24,7 @@ from _cdk import ic
 from api.config import (ANONYMOUS, add_reviewer, caller_is_admin, get_admins, get_billing_service_principal,
                         get_reviewers)
 from api.developers import developer_names, is_suspended
-from core.models import DeveloperLicenseEntity, by_alias
+from core.models import DeveloperLicenseEntity, by_alias, set_all
 from ic_python_logging import get_logger
 
 logger = get_logger("api.licenses")
@@ -148,13 +148,15 @@ def _apply_license_payment(
         # Extend from the later of (now, current expiry) so we never shorten
         # an active license.
         base = max(now_ns, float(lic.expires_at or 0))
-        lic.expires_at = base + duration_ns
-        lic.last_payment_id = stripe_session_id or lic.last_payment_id
-        if amount_usd_cents:
-            lic.last_payment_amount_usd_cents = int(amount_usd_cents)
-        lic.payment_method = payment_method or lic.payment_method
-        lic.note = note or lic.note
-        lic.is_active = True
+        set_all(
+            lic,
+            expires_at=base + duration_ns,
+            last_payment_id=stripe_session_id or lic.last_payment_id,
+            last_payment_amount_usd_cents=int(amount_usd_cents or 0) or lic.last_payment_amount_usd_cents,
+            payment_method=payment_method or lic.payment_method,
+            note=note or lic.note,
+            is_active=True,
+        )
         action = "extended"
 
     logger.info(

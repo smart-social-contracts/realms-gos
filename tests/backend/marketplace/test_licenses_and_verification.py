@@ -10,10 +10,10 @@ from marketplace_backend.api import verification as ver_api
 from .conftest import grant_license
 
 
-def _create_ext(extension_id="voting", developer="dev-1"):
+def _create_ext(extension_id="voting", developer="dev-1", **overrides):
     """Publish a listing, licensing ``developer`` first — publishing is gated."""
     grant_license(developer)
-    return ext_api.create_extension(
+    return ext_api.create_extension(**{**dict(
         developer=developer,
         extension_id=extension_id,
         name=extension_id,
@@ -25,7 +25,7 @@ def _create_ext(extension_id="voting", developer="dev-1"):
         screenshots="",
         file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/0.1.0",
-    )
+    ), **overrides})
 
 
 # ---------------------------------------------------------------------------
@@ -337,3 +337,37 @@ def test_verified_is_written_by_a_review_that_stamps_the_package_alone(as_caller
     assert ver_api._get_listing(kind, item_id).verification_status == "pending_review"
     for status in ("rejected", "pending_review"):
         assert ver_api.set_verification_status(item_kind=kind, item_id=item_id, status=status, notes="")["success"]
+
+
+@pytest.mark.parametrize("kind,item_id", [("ext", "voting"), ("codex", "syntropia/membership"),
+                                          ("assistant", "smart-social-contracts/ashoka")])
+def test_an_update_or_a_decision_that_a_field_refuses_changes_nothing(as_caller, kind, item_id):
+    from .conftest import mark_verified
+    from .test_assistants import _create as create_assistant
+    from .test_codices import _create as create_codex
+
+    create = {"ext": _create_ext, "codex": create_codex, "assistant": create_assistant}[kind]
+    as_caller("dev-1")
+    create()
+    mark_verified(kind, item_id)
+    stored = ver_api._get_listing(kind, item_id).serialize()
+    for refused in ({"file_registry_namespace": "n" * 257}, {"icon": 5}, {"categories": "c" * 1025}):
+        with pytest.raises((ValueError, TypeError)):
+            create(name="Another", version="0.2.0", **refused)
+        assert ver_api._get_listing(kind, item_id).serialize() == stored
+    as_caller("admin", controller=True)
+    with pytest.raises(ValueError, match="verification_notes"):
+        ver_api.set_verification_status(item_kind=kind, item_id=item_id, status="rejected", notes="n" * 1025)
+    assert ver_api._get_listing(kind, item_id).serialize() == stored
+    assert create(name="Another", version="0.2.0")["success"]
+    after = ver_api._get_listing(kind, item_id)
+    assert (after.name, after.version, after.verification_status) == ("Another", "0.2.0", "pending_review")
+
+
+def test_a_payment_that_a_field_refuses_extends_no_license():
+    grant_license("dev-1")
+    stored = lic_api.by_alias(lic_api.DeveloperLicenseEntity, "dev-1").serialize()
+    for refused in ({"stripe_session_id": "s" * 129}, {"payment_method": "m" * 33}, {"note": "n" * 513}):
+        with pytest.raises(ValueError):
+            lic_api._apply_license_payment(**{"principal": "dev-1", "stripe_session_id": "cs", "duration_seconds": 60, **refused})
+        assert lic_api.by_alias(lic_api.DeveloperLicenseEntity, "dev-1").serialize() == stored
