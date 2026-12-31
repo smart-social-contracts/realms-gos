@@ -29,6 +29,7 @@ from core.models import (
     listings_newest_first,
     listings_of,
     purchases_of,
+    set_all,
     sized_page,
 )
 from ic_python_logging import get_logger
@@ -162,30 +163,33 @@ def create_assistant(
     if existing is not None:
         if str(existing.developer) != developer and not _is_controller():
             return {"success": False, "error": "Not the owner of this assistant"}
-        existing.name = name
-        existing.description = description
-        existing.version = version
-        existing.price_e8s = int(price_e8s)
-        existing.pricing_summary = pricing_summary
-        existing.icon = icon
-        existing.categories = categories
-        existing.runtime = runtime
-        existing.endpoint_url = endpoint_url
-        existing.base_model = base_model
-        existing.requested_role = requested_role
-        existing.requested_permissions = requested_permissions
-        existing.domains = domains
-        existing.languages = languages
-        existing.training_data_summary = training_data_summary
-        existing.eval_report_url = eval_report_url
-        existing.file_registry_canister_id = file_registry_canister_id
-        existing.file_registry_namespace = file_registry_namespace
-        existing.is_active = not existing.admin_delisted  # an owner's update never undoes an admin's takedown
-        existing.updated_at = now
-        # New bytes, new review, as for extensions and codices: a review cannot be carried forward across a change.
         was_verified = existing.verification_status == "verified"
-        existing.verification_status = "pending_review"
-        existing.verification_notes = "Review reset on version update" if was_verified else ""
+        set_all(
+            existing,
+            name=name,
+            description=description,
+            version=version,
+            price_e8s=int(price_e8s),
+            pricing_summary=pricing_summary,
+            icon=icon,
+            categories=categories,
+            runtime=runtime,
+            endpoint_url=endpoint_url,
+            base_model=base_model,
+            requested_role=requested_role,
+            requested_permissions=requested_permissions,
+            domains=domains,
+            languages=languages,
+            training_data_summary=training_data_summary,
+            eval_report_url=eval_report_url,
+            file_registry_canister_id=file_registry_canister_id,
+            file_registry_namespace=file_registry_namespace,
+            is_active=not existing.admin_delisted,  # an owner's update never undoes an admin's takedown
+            updated_at=now,
+            # New bytes, new review, as for extensions and codices: a review cannot be carried forward across a change.
+            verification_status="pending_review",
+            verification_notes="Review reset on version update" if was_verified else "",
+        )
         logger.info(f"updated assistant listing {assistant_id} v{version}")
         return {"success": True, "assistant_id": assistant_id, "action": "updated"}
 

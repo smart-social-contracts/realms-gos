@@ -93,6 +93,16 @@ def test_the_registrys_refusal_of_a_digest_reaches_the_reviewer_and_changes_noth
     assert status() == ("pending_review", True)
 
 
+def test_notes_longer_than_the_listing_holds_are_refused_before_the_registry_is_asked(monkeypatch):
+    registry = FakeRegistry('{"ok": true}')
+    monkeypatch.setattr(approval_api, "FileRegistryService", lambda principal: registry)
+    row = {"kind": "ext", "id": "voting", "version": "1.0.0", "approve": False, "notes": "n" * 1025}
+    with pytest.raises(StopIteration) as done:
+        next(approval_api.review_packages(caller=REVIEWER, args=json.dumps({"reviews": [row]})))
+    assert "verification_notes" in done.value.value["failed"][0]["error"]
+    assert registry.calls == [] and status() == ("pending_review", True)
+
+
 def test_a_review_of_another_version_than_the_one_on_offer_is_refused(monkeypatch):
     registry = FakeRegistry()
     r = review(monkeypatch, registry, version="0.9.0")

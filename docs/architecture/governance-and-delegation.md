@@ -358,7 +358,7 @@ Two groups are granted for one place: `office:<department>` (`office:Health`) an
   unread.
 - The audit `Event` of a delegated act names the grant it ran under (`Event.grant`, indexed). `delegation_activity`
   pages the events of one grant, newest first, to its grantor and to its delegate, who needs no permission of its own
-  for that grant (an AI connection has none). The audit log keeps its last 2,000 events, so the reply says how far
+  for that grant (an AI connection has none). The audit log keeps the last 2,000 events of each kind, so the reply says how far
   back it reaches (`since`); the `poa` notices are the lasting record.
 
 ### Pending actions: the member's tap

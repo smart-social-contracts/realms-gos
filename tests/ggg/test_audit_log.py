@@ -1,5 +1,5 @@
-"""The audit log keeps its last EVENTS_KEPT events, and dropping the oldest one costs an update next to nothing
-(realms-gos#672 finding F2). The cost is measured on the real wasm in tests/deployed/test_audit_log.py."""
+"""The audit log keeps the last EVENTS_KEPT events of each of its rings, and dropping the oldest one costs an update next
+to nothing (realms-gos#672 finding F2). The cost is measured on the real wasm in tests/deployed/test_audit_log.py."""
 import pytest
 from ic_python_db import Database
 from ic_python_db.properties import Relation
@@ -57,6 +57,59 @@ def test_the_grant_index_follows_the_events_the_log_drops(kept_five):
     assert Event.count_by("grant", "D-1") == 1
     audited(1, start=6)
     assert Event.count_by("grant", "D-1") == 0 and Event.count() == 5
+
+
+def given(count):
+    """``count`` acts of somebody with a permission they were given."""
+    for _ in range(count):
+        op.audit("department_create", "ctl", "ctl", "user", {}, {})
+
+
+def test_each_ring_keeps_its_own_last_events(kept_five):
+    given(3)
+    for n in range(20):
+        ok("delegation_request", "stranger", grantor="alice", groups=["see"], label=f"{n}", description="", expires_in=86400)
+    op.audit("invoice_create", "realm", "realm", "codex", {}, {})
+    assert ids() == ["24", "23", "22", "21", "20", "19", "3", "2", "1"] and Event.count() == 9
+    assert op.oldest_event().id == "20"  # every event since is there
+    given(4)
+    assert ids() == ["28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "3"]
+
+
+def test_a_reader_goes_past_the_ids_the_log_dropped(kept_five):
+    given(2)
+    audited(20)
+    page = ok("events", "ctl", count=5)
+    assert [e["id"] for e in page["events"]] == ["22", "21", "20", "19", "18"] and page["next"] == 2
+    page = ok("events", "ctl", count=5, **{"from": page["next"]})
+    assert [e["id"] for e in page["events"]] == ["2", "1"] and page["next"] is None
+
+
+@pytest.mark.parametrize("name, origin, kind", [
+    ("delegation_request", "user", "open"), ("proposal_create", "user", "open"), ("filing_message", "user", "open"),
+    ("transfer_create", "user", "given"), ("proposal_create", "replay", "given"), ("install_chapter_refused", "install", "given"),
+    ("delegation_request", "codex", "codex"), ("filing_route", "user", "given"), ("filing_assign", "user", "given"),
+    ("quarter_home", "user", "open"), ("follower_report", "user", "open"), ("email_done", "user", "open")])
+def test_the_ring_of_an_event_follows_the_permission_of_its_call(kept_five, name, origin, kind):
+    assert op.ring(name, origin, {}) == kind
+
+
+def test_a_permission_the_realm_takes_from_joining_is_given(kept_five):
+    from ggg import UserProfile
+
+    UserProfile["member"].allowed_to = ["self.join"]
+    assert op.ring("proposal_create", "user", {}) == "given" and op.ring("realm_join", "user", {}) == "open"
+
+
+def test_the_events_of_an_earlier_release_stay_readable_until_given_ones_replace_them(kept_five):
+    for n in range(4, 9):  # what a release before the rings left: its last five, the older ones dropped
+        Event(id=str(n), _id=str(n), op="user_add", user="ctl", at=1)
+    audited(6)
+    assert ids() == ["14", "13", "12", "11", "10", "8", "7", "6", "5", "4"]
+    given(2)
+    assert ids() == ["16", "15", "14", "13", "12", "11", "10", "8", "7", "6"]
+    given(4)
+    assert ids() == ["20", "19", "18", "17", "16", "14", "13", "12", "11", "10"]
 
 
 def snapshot():

@@ -95,17 +95,17 @@ def test_the_schedule_runs_batches_until_the_target_then_stops_itself():
     """Left on, a full canister's schedule went on asking every few seconds: on a local network the 30 quarters of
     a demo València froze out of cycles overnight (29 Nov 2026)."""
     installed()
-    sim("update_config", batch_size=4, target=25, interval_seconds=3)
+    sim("update_config", batch_size=4, target=25, interval_seconds=5)
     assert sim("toggle", enabled=True)["running"]
     t = Task["demo_simulator"]
-    assert t is not None and [s.repeat_every for s in t.schedules] == [3]
+    assert t is not None and [s.repeat_every for s in t.schedules] == [5]
     for _ in range(10):  # each firing of the schedule is a batch
-        fake_chain.state["now"] += 3
+        fake_chain.state["now"] += 5
         fire_timers()
         if members() >= 25:
             break
     assert members() == 25
-    fake_chain.state["now"] += 3
+    fake_chain.state["now"] += 5
     fire_timers()  # the batch that finds it full
     assert members() == 25
     status = sim("get_status")
@@ -113,7 +113,7 @@ def test_the_schedule_runs_batches_until_the_target_then_stops_itself():
     assert all(s.disabled for s in Task["demo_simulator"].schedules)
     assert sim("toggle", enabled=True, target=30)["running"]  # started again, it goes on to the new target
     for _ in range(5):
-        fake_chain.state["now"] += 3
+        fake_chain.state["now"] += 5
         fire_timers()
     assert members() == 30 and not sim("get_status")["running"]
 
@@ -129,9 +129,9 @@ def test_on_a_realm_whose_root_department_votes_an_import_is_proposed_once_and_t
     assert (out["success"], out["status"], out["added"]) == (False, "proposed", 0)
     assert Proposal[out["proposal"]].status == "voting" and members() == before
     assert sim("import_members", users=[{"user": "aaaaa-aa", "nickname": "Ada"}])["status"] == "proposed"
-    assert sim("toggle", enabled=True, batch_size=4, interval_seconds=3)["running"]
+    assert sim("toggle", enabled=True, batch_size=4, interval_seconds=5)["running"]
     for _ in range(3):  # the schedule's first batch is filed too, and stops it
-        fake_chain.state["now"] += 3
+        fake_chain.state["now"] += 5
         fire_timers()
     assert not sim("get_status")["running"] and members() == before
     assert len([p for p in rows(Proposal) if (p.action or {}).get("op") == "user_import"]) == 3
@@ -143,9 +143,9 @@ def test_a_controller_who_is_no_member_starts_the_schedule_and_its_batches_run()
     extension was "not available" to a principal with no profile, controller or not."""
     installed()
     assert fake_chain.is_controller("ctl") and not (User["ctl"] and User["ctl"].profiles)
-    assert sim("toggle", who="ctl", enabled=True, batch_size=4, target=20, interval_seconds=3)["running"]
+    assert sim("toggle", who="ctl", enabled=True, batch_size=4, target=20, interval_seconds=5)["running"]
     for _ in range(10):
-        fake_chain.state["now"] += 3
+        fake_chain.state["now"] += 5
         fire_timers()
         if members() >= 20:
             break

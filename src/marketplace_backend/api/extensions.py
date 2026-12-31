@@ -24,6 +24,7 @@ from core.models import (
     listings_newest_first,
     listings_of,
     purchases_of,
+    set_all,
     sized_page,
 )
 from ic_python_logging import get_logger
@@ -149,24 +150,25 @@ def create_extension(
     if existing is not None:
         if str(existing.developer) != developer and not _is_controller():
             return {"success": False, "error": "Not the owner of this extension"}
-        existing.name = name
-        existing.description = description
-        existing.version = version
-        existing.price_e8s = int(price_e8s)
-        existing.icon = icon
-        existing.categories = categories
-        existing.screenshots = screenshots
-        existing.file_registry_canister_id = file_registry_canister_id
-        existing.file_registry_namespace = file_registry_namespace
-        existing.download_url = download_url
-        existing.is_active = not existing.admin_delisted  # an owner's update never undoes an admin's takedown
-        existing.updated_at = now
-        # New bytes mean the previous review no longer describes what is on
-        # offer, whatever it concluded. Back to the queue.
         was_verified = existing.verification_status == "verified"
-        existing.verification_status = "pending_review"
-        existing.verification_notes = (
-            "Review reset on version update" if was_verified else ""
+        set_all(
+            existing,
+            name=name,
+            description=description,
+            version=version,
+            price_e8s=int(price_e8s),
+            icon=icon,
+            categories=categories,
+            screenshots=screenshots,
+            file_registry_canister_id=file_registry_canister_id,
+            file_registry_namespace=file_registry_namespace,
+            download_url=download_url,
+            is_active=not existing.admin_delisted,  # an owner's update never undoes an admin's takedown
+            updated_at=now,
+            # New bytes mean the previous review no longer describes what is on
+            # offer, whatever it concluded. Back to the queue.
+            verification_status="pending_review",
+            verification_notes="Review reset on version update" if was_verified else "",
         )
         logger.info(f"updated extension listing {extension_id} v{version}")
         return {

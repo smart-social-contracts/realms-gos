@@ -49,6 +49,12 @@ def test_the_committed_candid_exports_them(did):
     assert [line for line in CALLED if line not in text] == []
 
 
+def test_no_declaration_asks_the_network_for_its_root_key():
+    """The key every reply is checked with is built into the agent; the frontends fetch another on localhost alone."""
+    made = sorted((REPO_ROOT / "src" / "declarations").glob("*/index.js"))
+    assert len(made) == 5 and [p.parent.name for p in made if "fetchRootKey" in p.read_text()] == []
+
+
 def test_basilisk_reads_them_from_main_py():
     """basilisk's build writes the candid from what this extractor finds in main.py."""
     from basilisk.wasm_manipulator import extract_methods_from_python

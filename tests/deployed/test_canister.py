@@ -3,6 +3,10 @@
 import json
 import pathlib
 
+import pytest
+from ic.candid import Types, decode, encode
+from ic.principal import Principal
+
 CODICES = pathlib.Path(__file__).resolve().parents[2] / "codices" / "codices"
 
 
@@ -99,3 +103,33 @@ def test_story(realm, people):
     active = ok(realm, "delegation_grant", alice, **narrow)["delegation"]
     assert carry(filed_under(active, "Rename, grant active")) == "executed"
     assert ok(realm, "me", alice, query=True)["user"]["nickname"] == "Ali"
+
+
+def test_what_the_realm_takes_from_outside(realm, people):
+    """main.inspect_message_ on the replica: what it refuses is rejected with its reason, and what is no text reaches no
+    operation. A member may send as much as the IC carries, also right after an upgrade."""
+    def send(who, method, *args):
+        realm.pic.set_sender(Principal.from_str(who) if who else Principal.anonymous())
+        return decode(bytes(realm.pic.update_call(realm.id, method, encode(list(args)))))[0]["value"]
+
+    def text(value):
+        return {"type": Types.Text, "value": value}
+
+    ctl, mallory, long = people["ctl"], people["mallory"], json.dumps({"note": "x" * 1_900_000})
+    for who, method, args, why in (
+            (None, "run", (text("me"), text("{}")), "sign in first"),
+            (None, "run", (text("realm_info"), text("{}")), "call it with read, not run"),
+            (None, "read", (text("realm_info"), text("{}")), "read is a query"),
+            (None, "run", (text("filing_message"), text(long)), "longer than 10000 bytes"),
+            (mallory, "run", (text("me"), text(long)), "longer than 400000 bytes"),
+            (mallory, "no_such_method", (text("x"),), "has no update method 'no_such_method'"),
+            (ctl, "hook_effects", (text("[]"),), "only the realm applies the effects of its hooks")):
+        with pytest.raises(Exception, match=why):
+            send(who, method, *args)
+    assert not realm.call("filing_message", {"filing": "REQ-404", "body": "x"})["ok"]  # a public change is taken
+    record = {"type": Types.Record({"note": Types.Vec(Types.Nat8)}), "value": {"note": [0, 255]}}
+    for args in ((text("me"), record), (record, text("{}"))):
+        assert "are texts" in json.loads(send(ctl, "run", *args))["error"]
+    assert "are texts" in json.loads(send(ctl, "frontend_pin", record))["error"]
+    realm.upgrade()
+    assert ok(realm, "me", people["alice"], note=long)["user"]["id"] == people["alice"]  # joined in test_story

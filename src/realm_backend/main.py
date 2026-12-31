@@ -3,7 +3,9 @@
 ``read("ops_list", "{}")`` lists them all, with their permission, flags and description. The methods of the
 GGG standard (ggg.did) are in ggg_methods.
 """
-from basilisk import Async, StableBTreeMap, init, post_upgrade, query, text, update, void
+import json
+
+from basilisk import Async, StableBTreeMap, ic, init, inspect_message, post_upgrade, query, text, update, void
 from basilisk.canisters.management import HttpResponse, HttpTransformArgs
 from ic_python_db import Database
 
@@ -16,7 +18,7 @@ fastjson.install()
 
 from api import setup  # noqa: E402
 from core import journal_signing  # noqa: E402
-from core.op import dispatch, endpoint_reply, run as drive  # noqa: E402
+from core.op import endpoint, refusal, run as drive  # noqa: E402
 # basilisk calls a method by looking its name up among main's globals. Reading ``__all__`` loads the module.
 from ggg_methods import *  # noqa: E402, F401, F403
 
@@ -40,20 +42,28 @@ def post_upgrade_() -> void:
     journal_signing.resume()  # timers do not survive an upgrade
 
 
+@inspect_message
+def inspect_message_() -> void:
+    refused = refusal(ic.method_name(), ic.arg_data_raw_size(), ic.arg_data_raw)
+    if refused:
+        ic.trap(refused)  # the caller reads why; not accepting alone gives no reason
+    ic.accept_message()
+
+
 @query
 def read(name: text, args: text) -> text:
-    return drive(dispatch(name, args, query=True, outward=endpoint_reply()))
+    return drive(endpoint(name, args, query=True))
 
 
 @update
 def run(name: text, args: text) -> Async[text]:
-    return (yield from dispatch(name, args, outward=endpoint_reply(), ingress=True))
+    return (yield from endpoint(name, args))
 
 
 @update
 def set_join_screen(value: text) -> Async[text]:
     """``host_join_screen`` for Casals, which calls a method with one text: the join screen, as plain text and not as JSON."""
-    return (yield from dispatch("host_join_screen", {"text": value}, outward=endpoint_reply(), ingress=True))
+    return (yield from endpoint("host_join_screen", json.dumps({"text": value})))
 
 
 @update
@@ -70,7 +80,7 @@ def frontend_pin(args: text) -> Async[text]:
     """Operation ``frontend_pin`` (api.setup) as a method of one text to one text, the only call a Casals multisig can
     make (its CallCanister action): a controller pins the realm's folders on its frontend without a key of its own.
     The same permission check as through ``run``. Pinning again changes nothing; the reply lists the pins."""
-    return (yield from dispatch("frontend_pin", args or "{}"))
+    return (yield from endpoint("frontend_pin", "{}" if args == "" else args))
 
 
 @query
@@ -85,4 +95,4 @@ def http_transform(args: HttpTransformArgs) -> HttpResponse:
 @update
 def __shell__(code: text) -> Async[text]:
     """A terminal on the realm (api.setup.terminal): root for a controller; ``shell`` answers the rest."""
-    return (yield from setup.terminal(code))
+    return (yield from setup.terminal(str(code)))

@@ -181,6 +181,28 @@ def permissions(principal, seated=None):
     return held
 
 
+def anyones(permission):
+    """Whether nobody has to give ``permission`` to a caller for them to hold it: none, one over what is their own
+    (``self.``), or one that joining gives."""
+    from ggg import UserProfile
+
+    member = UserProfile["member"]
+    return not permission or permission.startswith("self.") or permission in (member.allowed_to or [] if member else [])
+
+
+def entrusted(principal):
+    """Whether ``principal`` holds a permission over more than what is their own, or a power of attorney. Their profiles
+    come first: they are few, and seats may be many."""
+    from ggg import Delegation, User
+
+    def more(held):
+        return any(not p.startswith("self.") for p in held or [])
+
+    user = User["id", principal]
+    return (any(more(p.allowed_to) for p in (user.profiles if user else ())) or more(permissions(principal))
+            or any(d.status == "active" for d in each(Delegation, "delegate", principal)))
+
+
 def sees_members_view(principal):
     """Whether ``principal`` reads what the realm shows its members beyond what it publishes (``realm.data_view``): who
     voted how on a proposal, and the codex's failures and install jobs."""

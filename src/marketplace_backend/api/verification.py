@@ -26,6 +26,7 @@ from core.models import (
     json_bytes,
     listing_indexes_ready,
     newest_first,
+    set_all,
     split_cursor,
 )
 from ic_python_logging import get_logger
@@ -180,8 +181,7 @@ def set_verification_status(*, item_kind: str, item_id: str, status: str, notes:
         return {"success": False, "error": "Listing not found"}
     if str(listing.developer or "") == str(ic.caller()):
         return {"success": False, "error": "Nobody reviews a listing of their own: another reviewer decides on it"}
-    listing.verification_status = status
-    listing.verification_notes = notes or ""
+    set_all(listing, verification_status=status, verification_notes=notes or "")
     logger.info(f"verification {item_kind}:{item_id} -> {status} (notes: {notes})")
     return {"success": True, "verification_status": status}
 

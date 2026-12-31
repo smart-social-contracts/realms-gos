@@ -171,7 +171,8 @@ def test_g_a_quarter_issues_nothing_and_shows_the_capitals_issue(net, capital, n
     relayed = north.ok("journal_capital_issue", "alice")
     assert relayed["issued"] is False and relayed["capital"] == capital.cid
     assert relayed["issue"] == issue(capital) and relayed["issue"]["entries"]
-    assert north.call("journal_capital_issue", {})["denied"] is True  # a visitor cannot make a quarter call its capital
+    with pytest.raises(Exception, match="sign in first"):  # a visitor cannot make a quarter call its capital
+        north.call("journal_capital_issue", {})
     assert north.shell("from core import journal\nprint(journal.record('codex_installed'))").strip() == "None"
     assert capital.call("journal_capital_issue", {}, sender=net.people["alice"])["kind"] == "conflict"
 

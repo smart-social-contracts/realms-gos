@@ -1,9 +1,9 @@
 from core import auth
 from core import chain
 from core import poa
-from core.db import Conflict, Fail, Forbidden, each, find, next_id, page_by, view, window as paging
+from core.db import Conflict, Fail, Forbidden, each, find, indexed_ids, next_id, page_by, view, window as paging
 from ggg import Delegation, DelegationRequest, Event, Member, User
-from core.op import op, ops, oldest_event
+from core.op import EVENTS_KEPT, RINGS, op, ops, oldest_event
 from core.pending import moment, principal
 
 DAY = 86400
@@ -368,8 +368,8 @@ def activity_permission(args):
 def delegation_activity(c, args):
     """The events recorded under ``delegation``, a grant of yours or to you, newest first: ``count`` (default 100, at
     most 500) with an id up to ``from`` (default the latest); ``next`` continues them (null at the end). The audit log
-    keeps its last events only: ``since`` is the time of the oldest it still holds, and the ``poa`` notices are the
-    lasting record. The delegate of the grant reads its events without a permission of its own, and no others. An event
+    keeps its last events only: it holds every one since the time ``since``, and the ``poa`` notices are the lasting
+    record. The delegate of the grant reads its events without a permission of its own, and no others. An event
     shows as ``events`` shows it (notifications.shown_event): without the secrets of its operation and of its calls."""
     d = find(Delegation, args["delegation"])
     if c.user not in (d.grantor, d.delegate) or (c.delegated and c.by != d.delegate):  # another delegate's is not yours
@@ -377,12 +377,12 @@ def delegation_activity(c, args):
     if c.user != d.grantor and auth.is_banned(c.user):  # the grantor's acts are theirs, not the delegate's
         raise Forbidden(f"{c.user} is banned, and a banned member reads for nobody")
     last, count = int(args.get("from") or Event.max_id()), paging(args)[1]
-    newest = [e for e in reversed(list(each(Event, "grant", d.id))) if int(e.id) <= last]
+    held = [i for i in reversed(indexed_ids(Event, "grant", d.id, 1, EVENTS_KEPT * len(RINGS))) if i <= last]
     oldest = oldest_event()
     from api.notifications import shown_event  # here, so that the modules still load in core.op.MODULES' order
 
-    return {"events": [shown_event(e) for e in newest[:count]], "since": oldest.at if oldest else 0,
-            "next": int(newest[count - 1].id) - 1 if len(newest) > count else None}
+    return {"events": [shown_event(Event["id", str(i)]) for i in held[:count]], "since": oldest.at if oldest else 0,
+            "next": held[count - 1] - 1 if len(held) > count else None}
 
 
 @op("self.delegate")

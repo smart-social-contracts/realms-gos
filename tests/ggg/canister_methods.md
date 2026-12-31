@@ -23,4 +23,5 @@ a row, and checks the methods that decide for themselves.
 | `__shell__` | as its operation | as its operation | allowed | as its operation | A terminal (`basilisk-toolkit shell`). A controller's Python runs in the canister itself, past every permission. Anyone else's goes through `shell`, which refuses them in the alpha release (tests/deployed/test_shell_callers.py, on the real wasm). |
 | `__get_candid_interface_tmp_hack` | allowed | allowed | allowed | allowed | Added by basilisk. The canister's Candid interface. |
 | `init` | — | — | — | — | Run by the IC once, when a controller installs the canister. Its argument names the installer. |
+| `inspect_message` | — | — | — | — | Run by the IC before it takes an update sent from outside the IC. Refused: an anonymous one unless it is at most 10,000 bytes and calls a public operation that changes the realm, one longer than 400,000 bytes from a caller who holds no permission over more than what is their own, a method the canister has not, and `hook_effects`. |
 | `post_upgrade` | — | — | — | — | Run by the IC at each upgrade a controller makes. |

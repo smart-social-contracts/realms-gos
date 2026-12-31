@@ -1544,6 +1544,11 @@
     "kind": "property",
     "type": "Json"
    },
+   "ring": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
    "user": {
     "default": "",
     "kind": "property",

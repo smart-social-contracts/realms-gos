@@ -9,7 +9,7 @@ from core import poa
 from core import ranges
 from core import surrogates
 from core import texts
-from core.db import Fail, Forbidden, bounded, each, writes
+from core.db import Fail, Forbidden, bounded, each, indexed_ids, writes
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
@@ -23,9 +23,18 @@ RECORDED_IN_LOG = ("external_report", "enforcement_record")
 ALWAYS_AUDITED = ("shell",) + RECORDED_IN_LOG
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
-EVENTS_KEPT = 2000
+EVENTS_KEPT = 2000  # of each of the audit log's RINGS
+RINGS = ("open", "codex", "given")
+RELAYED = ("quarter.sync", "link.sync", "email.deliver")  # what a canister or a sender reports of what members did
+BY_STAFF = ("filing_route", "filing_assign")  # public operations that ask themselves whether the caller handles filings
 # The longest the arguments of a call may be, as JSON, for the audit log to keep them: it keeps only their names past it.
 AUDIT_ARGS_MAX = 2000
+ARGS_MAX = 400_000  # of a call by one who is not auth.entrusted: room for a text of texts.LONG, each character escaped
+ANONYMOUS_MAX = 10_000  # of an anonymous call: what anyone may call takes ids and dates
+TOO_LONG = "the call is longer than {} bytes, the most the realm takes from {}"
+# The canister's methods but ``read``, ``run`` and GGG's (``ggg_<operation>``), with the operation each runs, "" for none.
+METHODS = {"set_join_screen": "host_join_screen", "frontend_pin": "frontend_pin", "__shell__": "shell",
+           "hook_effects": "", "icrc10_supported_standards": "", "http_transform": "", "__get_candid_interface_tmp_hack": ""}
 # Basilisk stubs the `types` module.
 GENERATOR = type((lambda: (yield))())
 
@@ -38,7 +47,7 @@ class Call:
     delegate that prepared the call, when the member approved it from a pending action: the call is the member's own.
     ``root`` is the origin of the outermost call: what a task's step runs through the shell or an extension is still a
     task's. ``quiet`` is set by an operation that found nothing to change, which leaves no audit event: the quarters' hourly
-    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing. A call from
+    reports would otherwise fill the log, which keeps EVENTS_KEPT events of a kind, with reports that changed nothing. A call from
     an extension's backend names the ``extension`` and the operations it ``declared``."""
 
     def __init__(self, user, by, origin, proposal="", grant="", legacy=False, prepared_by="", root=""):
@@ -101,7 +110,7 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
     range over the list judge each of them.
     only_reads -> for an update that changes nothing: it calls another canister, which a ``read`` (a query) cannot. It
     is authorized like any call, but it leaves no audit event and runs no legislation, as a read does: a page that reads
-    through it at every view must not fill the audit log, which keeps only EVENTS_KEPT events.
+    through it at every view must not fill the audit log, which keeps only EVENTS_KEPT events of a kind.
     """
     def wrap(fn):
         if fn.__name__ in OPS:  # a second registration would replace the first one's secret=, permission, governed= silently
@@ -168,6 +177,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     if query and not spec["read"]:
         return json.dumps({"ok": False, "error": f"{name} changes the realm: call it with run, not read",
                            "kind": Fail.kind})
+    if (isinstance(arg, str) and len(arg) > ARGS_MAX and origin == "user" and signer is None
+            and not auth.entrusted(chain.caller())):
+        return json.dumps({"ok": False, "error": TOO_LONG.format(ARGS_MAX, "a caller who holds no permission"),
+                           "kind": Fail.kind})
     # Another realm calls through run (chain.call_op), and pays for it; a person or the anonymous principal reads by read
     if ingress and spec["read"] and spec["public"] and not chain.is_canister(signer or chain.caller()):
         return json.dumps({"ok": False, "error": f"{name} only reads: call it with read, not run",
@@ -221,7 +234,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         def audited(out):
             # A call that wrote nothing, called no other canister, set no timer and handed out nothing the log keeps
             # secret changed nothing: it leaves no audit event, whoever made it, so that repeating it cannot push real
-            # events out of the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may
+            # events out of the log, which keeps EVENTS_KEPT of a kind. The shell's is always kept: the code it runs may
             # read anything.
             changed = waited or writes() != mark or chain.outbound() != calls
             if not call.quiet and (changed or name in ALWAYS_AUDITED or redacted(name, out, args) != out):
@@ -448,15 +461,55 @@ def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
     if len(json.dumps(kept)) > AUDIT_ARGS_MAX:
         kept = {"keys": sorted(kept)}
     shown = {k: v for k, v in redacted(name, out, args).items() if isinstance(v, (str, int, bool))}
-    newest = Event.max_id() + 1
+    newest, kind = Event.max_id() + 1, ring(name, origin, args)
     Event(id=str(newest), op=name, user=user, by=by, origin=origin, args=kept, result=bounded(shown),
-          at=chain.now(), grant=grant or None, prepared_by=prepared_by)
-    Event.forget(str(newest - EVENTS_KEPT))
+          at=chain.now(), grant=grant or None, prepared_by=prepared_by, ring=kind)
+    make_room(kind)
     return str(newest)
 
 
+def ring(name, origin, args):
+    """The one of the audit log's RINGS that keeps the event of a call: ``open`` for a call whose permission nobody has to
+    give (auth.anyones) or that is RELAYED, ``codex`` for what the codex does, ``given`` for the rest, a vote's action and
+    what the staff of a department does with a filing included. Each keeps its own last EVENTS_KEPT events."""
+    spec = ops().get(name)
+    if origin == "codex":
+        return "codex"
+    if origin == "replay" or spec is None or name in BY_STAFF:
+        return "given"
+    needed = auth.permission_needed(spec, args)
+    return "open" if needed in RELAYED or auth.anyones(needed) else "given"
+
+
+def make_room(kind):
+    """Drop the oldest event of the ring ``kind`` once it holds more than EVENTS_KEPT."""
+    from ggg import Event
+
+    earlier = events_before_rings() if kind == "given" else []
+    if Event.count_by("ring", kind) + len(earlier) > EVENTS_KEPT:
+        Event.forget(str((earlier or indexed_ids(Event, "ring", kind, 1, 1))[0]))
+
+
+def events_before_rings():
+    """The ids of the events that a release without rings recorded, which count as ``given``: the log's first, one after
+    the other."""
+    from ggg import Event
+
+    many = Event.count() - sum(Event.count_by("ring", kind) for kind in RINGS)
+    first = int(Event.load_some(1, 1)[0]._id) if many > 0 else 0
+    return range(first, first + many)
+
+
+def event_ids():
+    """The ids of the events the audit log holds, newest first: with gaps, since each ring drops its own."""
+    from ggg import Event
+
+    return sorted([*events_before_rings(), *(i for kind in RINGS for i in indexed_ids(Event, "ring", kind, 1, EVENTS_KEPT))],
+                  reverse=True)
+
+
 def oldest_event():
-    """The oldest event the audit log still holds, or None."""
+    """The event since which the audit log holds every one, or None: a ring may hold older ones."""
     from ggg import Event
 
     return Event[str(max(1, Event.max_id() - EVENTS_KEPT + 1))]
@@ -500,6 +553,50 @@ def endpoint_reply():
     people and their programs. A canister calling them, a quarter, the capital, another realm or a registry, is given
     the numbers, as before 0.8.3: its code reads them, and a release does not reach every canister at once."""
     return not chain.is_canister(chain.caller())
+
+
+def endpoint(name, arg, query=False):
+    """``dispatch`` for the canister's own methods, which take texts only: basilisk hands Python whatever type the caller
+    encoded."""
+    if not (isinstance(name, str) and isinstance(arg, str)):
+        return json.dumps({"ok": False, "error": "the operation's name and its arguments, as JSON, are texts",
+                           "kind": Fail.kind})
+    return (yield from dispatch(name, arg, query=query, outward=endpoint_reply(), ingress=not query))
+
+
+def refusal(method, size, argument):
+    """Why the realm does not take an ingress message for ``method``, "" when it does (main.inspect_message_): ``size``
+    is the bytes of its argument, ``argument()`` the argument, read only for the operation an anonymous caller names.
+    Calls of other canisters never come here."""
+    if method == "hook_effects":
+        return "only the realm applies the effects of its hooks"
+    by_name = method in ("read", "run")
+    name = METHODS.get(method, method[4:] if method.startswith("ggg_") else None)
+    if not by_name and name != "" and name not in OPS:
+        return f"Canister has no update method '{method}'"  # as the IC says it, which clients look for
+    if chain.caller() != chain.ANONYMOUS:
+        long = size > ARGS_MAX and not auth.entrusted(chain.caller())
+        return TOO_LONG.format(ARGS_MAX, "a caller who holds no permission") if long else ""
+    if size > ANONYMOUS_MAX:
+        return TOO_LONG.format(ANONYMOUS_MAX, "an anonymous caller")
+    if name == "":
+        return ""
+    if method == "read":
+        return "read is a query: send it as one"
+    name = named(argument()) if method == "run" else name
+    spec = OPS.get(RENAMED.get(name, name))
+    if spec is None:
+        return f"unknown operation '{name}'"
+    if spec["public"] and spec["read"]:
+        return f"{name} only reads: " + ("call it with read, not run" if method == "run" else "send it as a query")
+    return "" if spec["public"] else "sign in first"
+
+
+def named(data):
+    """The first text of ``data``, two texts in Candid; "" when it is anything else, or longer than a name."""
+    if data[:8] != b"DIDL\x00\x02\x71\x71" or not b"" < data[8:9] < b"\x80":
+        return ""
+    return data[9:9 + data[8]].decode("utf-8", "replace")
 
 
 def call(name, args=None, user=None, origin="user", by=None, root=None):

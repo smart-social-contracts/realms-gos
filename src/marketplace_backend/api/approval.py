@@ -19,6 +19,7 @@ from api.config import get_file_registry_canister_id, is_id_segment, is_reviewer
 from api.config import unwrap_call_result as _unwrap_call_result
 from api.developers import listing_id
 from api.verification import VALID_KINDS, _get_listing, twin_listing
+from core.models import refuse_unfit, set_all
 from ic_python_logging import get_logger
 
 logger = get_logger("api.approval")
@@ -213,6 +214,10 @@ def _review(caller, item_kind, item_id, version, digest, approve, notes) -> Asyn
     status = "approved" if approve else "rejected"
     decision = {"namespace": namespace, "status": status, "notes": notes or ""}
     seen = reviewed(listing)
+    try:
+        refuse_unfit(listing, verification_notes=notes or "")
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
     if digest:
         decision["digest"] = digest
 
@@ -240,8 +245,7 @@ def _review(caller, item_kind, item_id, version, digest, approve, notes) -> Asyn
         return {"success": False, "error": f"{item_kind}:{item_id} was changed by its owner while the decision was "
                                            f"recorded; the registry holds it for {namespace}, and the listing waits "
                                            f"for a review of what it holds now"}
-    listing.verification_status = "verified" if approve else "rejected"
-    listing.verification_notes = notes or ""
+    set_all(listing, verification_status="verified" if approve else "rejected", verification_notes=notes or "")
     logger.info(f"{item_kind}:{item_id} {version} {status} by {caller}; stamped on {registry_id}/{namespace}")
     return {
         "success": True,
