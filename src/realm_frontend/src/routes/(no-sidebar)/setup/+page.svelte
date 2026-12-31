@@ -73,8 +73,8 @@
 	import { _ } from 'svelte-i18n';
 	import { LOCALE_CATALOG, localeLabel, normalizeLanguages } from '$lib/i18n/realmLocales';
 
-	const WELCOME_MESSAGE_MAX = 1024;
-	const MANIFESTO_MAX = 256;
+	const WELCOME_MESSAGE_MAX = 500;
+	const MANIFESTO_MAX = 2000;
 	const IDENTITY_DRAFT_DEBOUNCE_MS = 500;
 
 	const steps: { id: WizardStep; labelKey: string; skippable: boolean }[] = [
@@ -1417,7 +1417,7 @@
 								}}
 								onblur={scheduleIdentityDraftSave}
 								placeholder={$_('setup.wizard.manifesto_placeholder')}
-								rows="4"
+								rows="10"
 								maxlength={MANIFESTO_MAX + 32}
 							></textarea>
 							<p

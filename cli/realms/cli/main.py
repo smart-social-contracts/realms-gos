@@ -377,10 +377,10 @@ def new(
     ),
     primary: Optional[str] = typer.Option(None, "--primary", help="Primary color #RRGGBB"),
     manifesto: Optional[str] = typer.Option(
-        None, "--manifesto", help="Realm manifesto (max 256 chars)"
+        None, "--manifesto", help="Realm manifesto (max 2000 chars)"
     ),
     welcome: Optional[str] = typer.Option(
-        None, "--welcome", help="Welcome message (max 1024 chars)"
+        None, "--welcome", help="Welcome message (max 500 chars)"
     ),
     token_symbol: Optional[str] = typer.Option(
         None,

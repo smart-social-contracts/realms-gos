@@ -54,8 +54,8 @@ _PRINCIPAL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+$")
 # 700 KiB: as a data URL it is at most 955,762 characters, and the realm refuses an image above 960,000 (IMAGE_MAX in
 # api/setup.py).
 BRANDING_MAX_BYTES = 700 * 1024
-MANIFESTO_MAX_CHARS = 256
-WELCOME_MAX_CHARS = 1024
+MANIFESTO_MAX_CHARS = 2000
+WELCOME_MAX_CHARS = 500
 NAME_MIN_CHARS = 3
 SLUG_MIN_CHARS = 3
 

@@ -182,6 +182,16 @@ class TestSpecFlagMerge:
             validate_merged_spec(merged, network="staging", identity="alice")
         assert "realms-gos" in exc.value.message
 
+    @pytest.mark.parametrize("field, limit", [("manifesto", 2000), ("welcome_message", 500)])
+    def test_branding_text_limits(self, field, limit):
+        merged = _merged()
+        merged["branding"][field] = "a" * limit
+        validate_merged_spec(merged, network="staging", identity="alice")
+        merged["branding"][field] += "a"
+        with pytest.raises(StageError) as exc:
+            validate_merged_spec(merged, network="staging", identity="alice")
+        assert f"{field} exceeds maximum length ({limit} chars)" in exc.value.message
+
 
 class TestSubnet:
     def test_automatic_default(self):
