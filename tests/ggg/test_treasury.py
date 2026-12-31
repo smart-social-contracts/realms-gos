@@ -229,6 +229,16 @@ def test_I_FIN_3_invoice_paid_only_when_ledger_shows_amount():
     assert "needs invoice.refresh" in denied("invoice_refresh", "alice")
 
 
+@pytest.mark.parametrize("reply", ["(-120 : int)", "(120.5 : float64)", '("120")', "(record { 120 : nat })", "(120 : nat, 1 : nat)",
+                                   "(true)", "()", "(null)"])
+def test_a_balance_is_one_natural_number_or_the_invoice_stays_unpaid(reply):
+    setup_finance()
+    inv = ok("invoice_create", "bob", payer="alice", amount=120, items=one_item(120))["invoice"]
+    fake_chain.state["replies"][(LEDGER, "icrc1_balance_of")] = reply
+    assert "did not answer for" in call("invoice_refresh", "bob", invoice=inv)["error"]
+    assert Invoice[inv].status == "pending"
+
+
 def test_an_amendment_keeps_the_years_total_an_amount_of_money():
     # GGG 0.3.1 (ggg#79): Money is at most 2**128 - 1 in any token, and an 8-decimal token's real budgets pass the old
     # 2**53 - 1: 1 250 M is 1.25e17 smallest units. An amendment may not take the year's total past the range, as

@@ -101,7 +101,11 @@ def subaccount(invoice_id):
 
 
 def nat(reply):
-    return candid.number(reply)
+    """The natural number a ledger answers, a whole number of zero or more; ValueError for any other reply."""
+    values = candid.Reader(reply).args()
+    if len(values) != 1 or not is_block_index(values[0]):
+        raise ValueError(f"{reply[:60]} is no natural number")
+    return values[0]
 
 
 def balance_of(ledger, sub):

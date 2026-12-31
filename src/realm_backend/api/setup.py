@@ -548,12 +548,9 @@ def ledger_number(ledger, method):
     from api import treasury
 
     try:
-        number = treasury.nat((yield from chain.call(ledger, method)))
+        return treasury.nat((yield from chain.call(ledger, method)))
     except Exception as e:  # noqa: BLE001  any failure of the ledger's answer is the same refusal
         raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency: {e}")
-    if number is None:
-        raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency")
-    return number
 
 
 def register_currency(fee):

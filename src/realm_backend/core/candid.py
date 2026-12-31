@@ -30,21 +30,6 @@ def unquote_bytes(decoded):
     return bytes(out)
 
 
-def number(reply, after=""):
-    """The first natural number in a candid reply, after ``after`` when given; None if there is none."""
-    if after:
-        if after not in reply:
-            return None
-        reply = reply.split(after, 1)[1]
-    digits, started = "", False
-    for ch in reply:
-        if ch.isdigit():
-            digits, started = digits + ch, True
-        elif started and ch != "_":
-            break
-    return int(digits) if digits else None
-
-
 def idl_hash(name):
     """The number Candid stores for a field or case name."""
     h = 0
