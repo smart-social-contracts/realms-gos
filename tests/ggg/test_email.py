@@ -7,7 +7,7 @@ import json
 import fake_chain
 import pytest
 import world
-from api import quarters
+from api import email, quarters
 from core import legislation, op
 from ggg import Department, EmailOut, EmailState, Event, GuestUser, Invite, MemberEmail, Notification, Realm
 from kit import call, denied, later, ok, rows
@@ -283,7 +283,7 @@ def test_the_admin_test_mail_goes_only_to_the_admins_own_verified_address(agora)
     ok("email_test", "dana")
 
 
-def test_join_links_are_capped_at_fifty_a_day(agora):
+def test_join_links_are_capped_at_fifty_a_day(agora, monkeypatch):
     code = ok("invite_create", "dana", code="AGORA-WELCOME", max_uses=100)["invite"]["code"]
     invite = hashlib.sha256(code.encode()).hexdigest()
     join = {"invite": invite, "ciphertext": ct('{"to": "zoe@example.org", "code": "AGORA-WELCOME"}'), "epoch": 1}
@@ -291,8 +291,13 @@ def test_join_links_are_capped_at_fifty_a_day(agora):
     for _ in range(50):
         ok("email_invite_send", "bob", **join)
     assert "at most 50 of these a day" in denied("email_invite_send", "dana", **join)
-    items = ok("email_queue", SENDER)["items"]
-    assert len(items) == 50 and items[0]["kind"] == "join" and items[0]["invite"] == invite
+    queue = ok("email_queue", SENDER)
+    items = queue["items"]
+    assert len(items) == 50 and items[0]["kind"] == "join" and items[0]["invite"] == invite and queue["next"] is None
+    monkeypatch.setattr(email, "QUEUE", 30)
+    first = ok("email_queue", SENDER)
+    rest = ok("email_queue", SENDER, **{"from": first["next"]})
+    assert first["items"] == items[:30] and rest["items"] == items[30:] and rest["next"] is None
     later(DAY)
     ok("email_invite_send", "dana", **join)
     Invite[invite].revoked = True
