@@ -86,6 +86,7 @@ OWN = {
     # Looking on the ledger again for a sweep a quarter reported, and booking it once it is there: as sweep_resolve.
     "sweep_confirm": ("direct", "money", None, None),
     "move_cancel": ("member", None, None, None),
+    "organization_leave": ("member", None, None, None),
     # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
     # prepared would keep the person's census id in clear.
     "identity_invite_create": ("none", None, None, None),

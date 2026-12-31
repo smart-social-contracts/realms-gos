@@ -92,6 +92,7 @@ call and checks every cell.
 | organization_edit | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `organization.edit`; only the organization's admins; the officer column is its admin |
 | representative_add | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `organization.edit`; only the organization's admins; the officer column is its admin |
 | representative_remove | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `organization.edit`; only the organization's admins; the officer column is its admin |
+| organization_leave | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `self.join`; only the organization's admins and representatives; the officer column is its admin |
 | organization_set_status | refused | refused | refused | refused | allowed | vote | allowed | allowed (open) | refused | allowed (open) | `organization.delete`; governed: codex or founder decides (a vote where the policy asks one) |
 | proposal_get | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | proposal_linked_from | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |

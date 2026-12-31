@@ -5,7 +5,8 @@ from core import auth
 from core.ratio import PERCENT
 import fake_chain
 import world
-from ggg import Appointment, Authority, Department, Document, Organization, Position, Proposal, Realm
+from ggg import (Appointment, Authority, Department, Document, License, Organization, Position, Proposal, Realm,
+                 User)
 from kit import call, denied, later, ok
 
 DAY = 86400
@@ -439,3 +440,33 @@ def test_a_department_stored_with_a_colon_in_its_name_keeps_its_key_scopes_as_be
     world.seat("parks.keeper", "carla", Department["Parks"], "document.manage")
     assert "carla" in crypto.managers("dept:Parks:North:doc:DOC-1")
     assert "carla" in crypto.managers("dept:Parks")
+
+
+def test_whoever_an_organization_lists_leaves_it_and_only_they_come_back():
+    d = world.build()
+    org_admin("dr-ana")
+    world.seat("finance.licences", "carla", d["Finance"], "license.revoke")
+    License(id="E-1", kind="building", holder="Organization:clinic-b", status="active", issued_by=d["Finance"])
+    suspend = dict(entitlement="E-1", reason="unsafe site")
+    assert "no admin or representative" in denied("organization_leave", "carla", organization="clinic-b")
+    ok("representative_add", "dr-ana", organization="clinic-b", position="clinic-b.board", user="carla")
+    ok("representative_add", "dr-ana", organization="clinic-b", position="clinic-b.bot", user="board-bot", agent=True,
+       supervisor="carla")
+    ok("organization_edit", "dr-ana", organization="clinic-b", admins=["carla"])  # its last admin too
+    assert "party" in denied("entitlement_suspend", "carla", **suspend)
+    ok("organization_leave", "carla", organization="clinic-b")
+    assert Organization["clinic-b"].admins == [] and seats("clinic-b.board") == seats("clinic-b.bot") == []
+    assert User["carla"].organizations_left == [str(Organization["clinic-b"]._id)]
+    ok("entitlement_suspend", "carla", **suspend)
+    Organization["clinic-b"].admins = ["dr-ana"]
+    again = [("organization_edit", dict(admins=["dr-ana", "carla"])),
+             ("representative_add", dict(position="clinic-b.board", user="carla")),
+             ("representative_add", dict(position="clinic-b.other", user="carla"))]
+    for name, args in again:
+        assert "only they come back" in denied(name, "dr-ana", organization="clinic-b", **args)
+    assert Position["clinic-b.other"] is None
+    ok("organization_leave", "carla", organization="clinic-b", back=True)
+    assert User["carla"].organizations_left == []
+    for name, args in again:
+        ok(name, "dr-ana", organization="clinic-b", **args)
+    ok("organization_edit", "dr-ana", organization="clinic-b", admins=["dr-ana", "dana"])

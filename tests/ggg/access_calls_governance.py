@@ -173,6 +173,7 @@ CALLS = {
     "representative_add": (greenco, {"organization": "greenco", "position": "greenco.rep", "user": "mallory",
                                      "title": "Representative"}, None),
     "representative_remove": (greenco_seat, made({"organization": "greenco", "appointment": "seat"}), None),
+    "organization_leave": (greenco, {"organization": "greenco"}, None),
     "organization_set_status": (None, {"organization": "buildco", "status": "suspended"}, "Administration"),
     # Domain 3: governance
     "proposal_get": (motion, made({"proposal": "proposal"}), None),

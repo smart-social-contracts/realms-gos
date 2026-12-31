@@ -6077,6 +6077,14 @@
     "kind": "property",
     "type": "String"
    },
+   "organizations_left": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
    "private_data": {
     "default": "",
     "kind": "property",
