@@ -734,6 +734,17 @@ def test_invoice_refresh_checks_a_batch_at_a_time():
     assert ok("invoice_refresh", "bob")["invoices"] == {invoices[0]: "overdue", invoices[1]: "overdue"}
 
 
+def test_a_batch_goes_on_past_an_invoice_whose_ledger_does_not_answer():
+    setup_finance()
+    ok("token_register", "ctl", symbol="MUTE", ledger="mute-ledger")
+    mute = ok("invoice_create", "bob", payer="alice", amount=5, items=one_item(5), symbol="MUTE")["invoice"]
+    paid = ok("invoice_create", "bob", payer="alice", amount=5, items=one_item(5))["invoice"]
+    balance_reply(5)
+    out = ok("invoice_refresh", "bob")
+    assert out["invoices"] == {mute: "pending", paid: "paid"} and list(out["unanswered"]) == [mute]
+    assert "did not answer for" in call("invoice_refresh", "bob", invoice=mute)["error"]
+
+
 def test_invoice_refresh_makes_at_most_twenty_ledger_calls():
     setup_finance()
     for _ in range(25):

@@ -997,10 +997,11 @@ def invoice_refresh(c, args):
     """Check the ledger for payments of ``invoice``, or, when omitted, of one batch of pending or overdue invoices
     (``from``, ``count``, at most 20: one ledger call each, and one more to collect each payment found); ``next``
     continues it.
-    Returns ``checked``, ``paid`` and each invoice's status in ``invoices``."""
+    Returns ``checked``, ``paid`` and each invoice's status in ``invoices``. An invoice of a batch whose ledger does not
+    answer keeps its status, and ``unanswered`` says why; one named alone fails the call."""
     period()
     rows, nxt = ([find(Invoice, args["invoice"])], None) if args.get("invoice") else open_invoices(args)
-    statuses = {}
+    statuses, unanswered = {}, {}
     for inv in rows:
         # a row read before an earlier invoice's ledger call belongs to that message: read it again
         try:
@@ -1008,9 +1009,12 @@ def invoice_refresh(c, args):
         except Fail:
             raise
         except Exception as e:  # noqa: BLE001  a ledger that does not answer: a trap would leave a task running for ever
-            raise Unavailable(f"the ledger did not answer for {inv.id}: {str(e)[:200]}")
+            why = f"the ledger did not answer for {inv.id}: {str(e)[:200]}"
+            if args.get("invoice"):
+                raise Unavailable(why)
+            statuses[inv.id], unanswered[inv.id] = find(Invoice, inv.id).status, why
     return {"checked": len(rows), "paid": sum(s == "paid" for s in statuses.values()), "invoices": statuses,
-            "next": nxt}
+            "next": nxt, **({"unanswered": unanswered} if unanswered else {})}
 
 
 KINDS_MOST = 32  # kinds of invoice a call names: each row of a page is matched against all of them
