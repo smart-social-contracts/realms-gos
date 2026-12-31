@@ -74,6 +74,9 @@ def entry_of_draft(entry):
         rate(entry["rate"], code)
     if "brackets" in facts:
         check_brackets(code, facts["brackets"])
+    for name in ("due_days", "unit_value", "exempt_below"):
+        if facts.get(name) is not None:
+            facts[name] = whole(facts[name], f"tax '{code}': {name}")
     return {**entry, "facts": facts}
 
 

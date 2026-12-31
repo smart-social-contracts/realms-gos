@@ -122,11 +122,15 @@ def test_policy_is_checked():
            [{**RESIDENCE, "facts": ["not", "a", "map"]}],
            [{**RESIDENCE, "rate": 1}], [{**PROPERTY, "rate": 1}],  # two ways to charge
            [{**REVENUE, "rate": RATE_MAX + 1}], [{**RESIDENCE, "amount": -1}],
-           [{**PROPERTY, "facts": {"brackets": brackets}}]]  # brackets that never end
+           [{**PROPERTY, "facts": {"brackets": brackets}}],  # brackets that never end
+           *([{**REVENUE, "facts": {name: value}}] for name in ("due_days", "unit_value", "exempt_below")
+             for value in (-10, 1.5, "x", True))]
     for entries in bad:
         assert not call("tax_policy_draft", "bob", document=DOCUMENT, taxes=entries)["ok"], entries
     assert not call("tax_policy_draft", "bob", document=["symbol"], taxes=TAXES)["ok"]
     assert TaxPolicy.count() == 0
+    entry = taxes.entry_of_draft({**REVENUE, "facts": {"due_days": "30", "exempt_below": None}})
+    assert entry["facts"] == {"due_days": 30, "exempt_below": None}
 
 
 def test_a_rate_may_pass_a_hundred_percent_and_a_tax_may_leave_its_charge_to_the_codex():
