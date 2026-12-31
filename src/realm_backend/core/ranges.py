@@ -18,6 +18,7 @@ OWN = {
     "codex_task_schedule": {"every": (0, SECONDS_MAX)},
     "invoice_due_list": {"due_before": (0, SECONDS_MAX)},
     "invoice_surcharge": {"amount": (0, 2**128 - 1), "due_at": "date"},
+    "quarter_configure": {"capacity": (0, 2**63 - 1)},
 }
 # The dates a row keeps as GGG writes them, YYYY-MM-DD: checked, not turned into seconds.
 TEXT_DATES = frozenset(("date_of_birth",))
