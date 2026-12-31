@@ -33,6 +33,20 @@ def test_story_a_daily_invoice_check():
     assert listed["tasks"][0]["schedules"][0]["repeat_every"] == DAY
 
 
+@pytest.mark.parametrize("every, taken", [(-5, False), (1, False), (tasks.REPEAT_MIN - 1, False),
+                                          (tasks.REPEAT_MIN, True), (0, True), (None, True)])
+def test_a_schedule_repeats_after_a_few_seconds_at_least(every, taken):
+    world.build()
+    ok("task_create", "ctl", name="invoice-check", steps=CHECK)
+    if taken:
+        ok("task_add_schedule", "ctl", task="invoice-check", repeat_every=every)
+        assert [s.repeat_every for s in Task["invoice-check"].schedules] == [every or 0]
+    else:
+        said = denied("task_add_schedule", "ctl", task="invoice-check", repeat_every=every)
+        assert "repeat_every is 5 seconds or more" in said
+        assert not list(Task["invoice-check"].schedules) and not timers_but_the_look()
+
+
 def test_a_run_that_traps_leaves_the_next_one_set(monkeypatch):
     """A trap undoes the message it happens in: the next run must have been set in an earlier one."""
     world.build()

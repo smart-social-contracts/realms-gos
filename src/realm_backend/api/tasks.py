@@ -15,6 +15,7 @@ BUSY = ("running", "waiting")
 OWN = "proposal "
 # The tasks task_schedule creates are named "TASK-<n>"; task_create refuses such names, so a name chosen first cannot clash.
 SCHEDULED = "TASK"
+REPEAT_MIN = 5  # seconds between two runs of a schedule
 # GGG's status of a task, from the toolkit's: scheduled, then run, failed or cancelled.
 STATUS = {"pending": "scheduled", "running": "scheduled", "waiting": "scheduled", "completed": "run", "failed": "failed",
           "cancelled": "cancelled"}
@@ -418,12 +419,15 @@ def task_run(c, args):
 @op("task.schedule")
 def task_add_schedule(c, args):
     """Run your ``task`` (any task if you are a controller; not a cancelled one) at ``run_at`` (default now), then every
-    ``repeat_every`` seconds if set. Returns ``schedule``."""
+    ``repeat_every`` seconds, REPEAT_MIN or more, if set. Returns ``schedule``."""
+    every = int(args.get("repeat_every") or 0)
+    if every and every < REPEAT_MIN:
+        raise Fail(f"repeat_every is {REPEAT_MIN} seconds or more, or 0 to run once")
     task = owned(c, args)
     if task.status == "cancelled":
         raise Conflict(f"task '{task.name}' is cancelled")
     s = TaskSchedule(name=f"{task.name}@{len(children(task, 'schedules')) + 1}", task=task, last_run_at=0,
-                     run_at=int(args.get("run_at") or chain.now()), repeat_every=int(args.get("repeat_every", 0)))
+                     run_at=int(args.get("run_at") or chain.now()), repeat_every=every)
     enable(s, True)
     arm(s)
     return {"schedule": s.name}
