@@ -25,7 +25,6 @@
 	const path: string = '/settings';
 	const description: string = 'Settings example - Smart Social Contracts';
 	const title = $derived($_('settings.title'));
-	const subtitle: string = 'Settings';
 
 	let principal = $state('');
 	let nickname = $state('');
@@ -187,7 +186,7 @@
 	}
 </script>
 
-<MetaTag {path} {description} {title} {subtitle} />
+<MetaTag {path} {description} {title} />
 
 <main class="p-4">
 	<div class="grid grid-cols-1 space-y-2 dark:bg-gray-900">

@@ -436,7 +436,6 @@
   },
   "identities": {
     "page_title": "我的身份",
-    "page_subtitle": "身份管理",
     "meta_description": "管理您的数字身份",
     "public_data": "公开数据",
     "public_data_help": "此信息对所有社区成员可见。",

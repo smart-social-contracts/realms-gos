@@ -29,7 +29,6 @@
 	const path: string = '/identities';
 	const description: string = '';
 	const metaTitle: string = '';
-	const subtitle: string = '';
 
 	interface IdentityProvider {
 		extensionName: string;
@@ -428,7 +427,6 @@
 	path={path}
 	description={description || $_('identities.meta_description')}
 	title={metaTitle || $_('identities.page_title')}
-	subtitle={subtitle || $_('identities.page_subtitle')}
 />
 
 <div class="mt-4 space-y-6 px-4 md:px-6">
