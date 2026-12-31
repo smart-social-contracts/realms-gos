@@ -335,6 +335,7 @@ class DeveloperLicenseEntity(Entity):
     expires_at                    = Float()
     last_payment_id               = String(max_length=128)  # Stripe checkout session id
     last_payment_amount_usd_cents = Integer()
+    applied_payment_ids           = String(default="")  # every session id applied to it, one a line
     payment_method                = String(max_length=32)   # stripe | manual | voucher
     note                          = String(max_length=512)
     is_active                     = Boolean()

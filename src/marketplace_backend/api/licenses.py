@@ -96,7 +96,9 @@ def record_license_payment(
     """Called by the billing service after Stripe success (or by a controller).
 
     Either creates a new license or extends an existing one by
-    ``duration_seconds``. Internally ``expires_at`` is stored in
+    ``duration_seconds``. A ``stripe_session_id`` applied to it before changes
+    nothing and answers success, ``already_applied``, so that a webhook that
+    repeats takes it as done. Internally ``expires_at`` is stored in
     nanoseconds (the same unit as ``ic.time()``) so the caller-friendly
     seconds input is converted on the way in.
     """
@@ -132,6 +134,9 @@ def _apply_license_payment(
     now_ns = _now()
     duration_ns = float(duration_seconds) * 1_000_000_000
     lic = by_alias(DeveloperLicenseEntity, principal)
+    applied = {*(lic.applied_payment_ids or "").split("\n"), lic.last_payment_id or ""} - {""} if lic else set()
+    if stripe_session_id in applied:
+        return {"success": True, "action": "already_applied", "license": _to_dict(lic)}
     if lic is None:
         lic = DeveloperLicenseEntity(
             principal=principal,
@@ -161,6 +166,7 @@ def _apply_license_payment(
         f"license {action} for {principal} via {payment_method} "
         f"(expires_at={lic.expires_at}, session={stripe_session_id})"
     )
+    lic.applied_payment_ids = "\n".join(sorted(applied | {stripe_session_id} - {""}))
     return {"success": True, "action": action, "license": _to_dict(lic)}
 
 
