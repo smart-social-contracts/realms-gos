@@ -10,7 +10,7 @@ vi.mock('@icp-sdk/core/agent', async (importOriginal) => ({
 }));
 
 import { get } from 'svelte/store';
-import { UnexpectedV4StatusErrorCode, UnknownError } from '@icp-sdk/core/agent';
+import { RejectError, UncertifiedRejectUpdateErrorCode, UnexpectedV4StatusErrorCode, UnknownError } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
 import { sentForApproval } from '$lib/stores/approvalSent';
 import { on, stillProcessing } from './realm';
@@ -47,6 +47,19 @@ describe('an update the agent gave up on while it was still processing', () => {
 		await expect(stillProcessing({}, v4('unknown'))).rejects.toThrow('"unknown"');
 		const actor = { read: vi.fn().mockRejectedValue(v4('processing')) };
 		await expect(on(actor).read('me')).rejects.toThrow('"processing"');
+	});
+});
+
+describe('a change that a visitor asks for', () => {
+	it('is answered as the realm answers a read: sign in first', async () => {
+		const code = new UncertifiedRejectUpdateErrorCode(
+			REQUEST_ID as never,
+			5,
+			"Error from Canister aaaaa-aa: Canister called `ic0.trap` with message: 'sign in first'",
+			'IC0503'
+		);
+		const actor = { run: vi.fn().mockRejectedValue(RejectError.fromCode(code)) };
+		expect(await on(actor).run('extension_call', {})).toMatchObject({ ok: false, error: 'sign in first', denied: true });
 	});
 });
 

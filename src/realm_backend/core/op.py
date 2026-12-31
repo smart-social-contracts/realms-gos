@@ -29,6 +29,12 @@ RELAYED = ("quarter.sync", "link.sync", "email.deliver")  # what a canister or a
 BY_STAFF = ("filing_route", "filing_assign")  # public operations that ask themselves whether the caller handles filings
 # The longest the arguments of a call may be, as JSON, for the audit log to keep them: it keeps only their names past it.
 AUDIT_ARGS_MAX = 2000
+ARGS_MAX = 400_000  # of a call by one who is not auth.entrusted: room for a text of texts.LONG, each character escaped
+ANONYMOUS_MAX = 10_000  # of an anonymous call: what anyone may call takes ids and dates
+TOO_LONG = "the call is longer than {} bytes, the most the realm takes from {}"
+# The canister's methods but ``read``, ``run`` and GGG's (``ggg_<operation>``), with the operation each runs, "" for none.
+METHODS = {"set_join_screen": "host_join_screen", "frontend_pin": "frontend_pin", "__shell__": "shell",
+           "hook_effects": "", "icrc10_supported_standards": "", "http_transform": "", "__get_candid_interface_tmp_hack": ""}
 # Basilisk stubs the `types` module.
 GENERATOR = type((lambda: (yield))())
 
@@ -170,6 +176,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         return json.dumps({"ok": False, "error": f"unknown operation '{name}'", "kind": Fail.kind})
     if query and not spec["read"]:
         return json.dumps({"ok": False, "error": f"{name} changes the realm: call it with run, not read",
+                           "kind": Fail.kind})
+    if (isinstance(arg, str) and len(arg) > ARGS_MAX and origin == "user" and signer is None
+            and not auth.entrusted(chain.caller())):
+        return json.dumps({"ok": False, "error": TOO_LONG.format(ARGS_MAX, "a caller who holds no permission"),
                            "kind": Fail.kind})
     # Another realm calls through run (chain.call_op), and pays for it; a person or the anonymous principal reads by read
     if ingress and spec["read"] and spec["public"] and not chain.is_canister(signer or chain.caller()):
@@ -552,6 +562,41 @@ def endpoint(name, arg, query=False):
         return json.dumps({"ok": False, "error": "the operation's name and its arguments, as JSON, are texts",
                            "kind": Fail.kind})
     return (yield from dispatch(name, arg, query=query, outward=endpoint_reply(), ingress=not query))
+
+
+def refusal(method, size, argument):
+    """Why the realm does not take an ingress message for ``method``, "" when it does (main.inspect_message_): ``size``
+    is the bytes of its argument, ``argument()`` the argument, read only for the operation an anonymous caller names.
+    Calls of other canisters never come here."""
+    if method == "hook_effects":
+        return "only the realm applies the effects of its hooks"
+    by_name = method in ("read", "run")
+    name = METHODS.get(method, method[4:] if method.startswith("ggg_") else None)
+    if not by_name and name != "" and name not in OPS:
+        return f"Canister has no update method '{method}'"  # as the IC says it, which clients look for
+    if chain.caller() != chain.ANONYMOUS:
+        long = size > ARGS_MAX and not auth.entrusted(chain.caller())
+        return TOO_LONG.format(ARGS_MAX, "a caller who holds no permission") if long else ""
+    if size > ANONYMOUS_MAX:
+        return TOO_LONG.format(ANONYMOUS_MAX, "an anonymous caller")
+    if name == "":
+        return ""
+    if method == "read":
+        return "read is a query: send it as one"
+    name = named(argument()) if method == "run" else name
+    spec = OPS.get(RENAMED.get(name, name))
+    if spec is None:
+        return f"unknown operation '{name}'"
+    if spec["public"] and spec["read"]:
+        return f"{name} only reads: " + ("call it with read, not run" if method == "run" else "send it as a query")
+    return "" if spec["public"] else "sign in first"
+
+
+def named(data):
+    """The first text of ``data``, two texts in Candid; "" when it is anything else, or longer than a name."""
+    if data[:8] != b"DIDL\x00\x02\x71\x71" or not b"" < data[8:9] < b"\x80":
+        return ""
+    return data[9:9 + data[8]].decode("utf-8", "replace")
 
 
 def call(name, args=None, user=None, origin="user", by=None, root=None):

@@ -60,6 +60,11 @@ of running.
 | A required argument is missing | `{"ok": false, "error": "missing 'proposal'"}` |
 | Any other exception | the call **traps**: every change it made is rolled back |
 
+An update sent from outside the IC can also be **rejected** before it runs, with the reason in the rejection and no JSON
+reply (`core.op.refusal`): an anonymous one, unless it calls a public operation that changes the realm and has at most
+10,000 bytes, and one above 400,000 bytes from a caller who holds no permission over more than what is their own and no
+power of attorney. Reads are queries, which this does not touch: with `icp canister call`, add `--query`.
+
 ## Discovering operations
 
 `ops_list` is public and returns every operation with its permission, flags and docstring. The

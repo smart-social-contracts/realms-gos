@@ -35,9 +35,13 @@ export async function stillProcessing(actor: any, error: any): Promise<string> {
 	return IDL.decode([IDL.Text], reply)[0] as string;
 }
 
+/** What the realm answers a visitor who asks for more than what is public. It takes no such change: the IC rejects it. */
+const SIGN_IN = JSON.stringify({ ok: false, error: 'sign in first', kind: 'unauthenticated', permission: null, denied: true });
+const unsigned = (error: any) => String(error?.cause?.code?.rejectMessage).includes('sign in first');
+
 async function call(actor: any, method: 'read' | 'run', name: string, args: object): Promise<Reply> {
 	const out = await actor[method](name, JSON.stringify(args ?? {})).catch((e: unknown) =>
-		method === 'run' ? stillProcessing(actor, e) : Promise.reject(e)
+		method === 'run' ? (unsigned(e) ? SIGN_IN : stillProcessing(actor, e)) : Promise.reject(e)
 	);
 	const reply = JSON.parse(out);
 	if (method === 'run') noteIfSent(reply, args);

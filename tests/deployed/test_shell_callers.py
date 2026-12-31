@@ -52,12 +52,11 @@ def test_the_alpha_release_answers_only_a_controller(realm):
     assert realm.alpha == {"alice": refusal, "bob": refusal, "founder": refusal, "controller": "2"}
 
 
-@pytest.mark.parametrize("who, refusal", [("anonymous", "Unauthenticated: sign in first"),
-                                          ("mallory", "Forbidden: shell needs shell.execute")])
-def test_the_shell_refuses_whoever_does_not_hold_the_console_and_runs_nothing_of_theirs(realm, people, who, refusal):
-    sender = Principal.anonymous().to_str() if who == "anonymous" else people[who]
-    assert shell_as(realm, sender, MARK.format(who=who)) == refusal
-    assert shell_as(realm, CONTROLLER, READ) != who
+def test_the_shell_refuses_whoever_does_not_hold_the_console_and_runs_nothing_of_theirs(realm, people):
+    assert shell_as(realm, people["mallory"], MARK.format(who="mallory")) == "Forbidden: shell needs shell.execute"
+    with pytest.raises(Exception, match="sign in first"):
+        shell_as(realm, Principal.anonymous().to_str(), MARK.format(who="mallory"))
+    assert shell_as(realm, CONTROLLER, READ) != "mallory"
 
 
 @pytest.mark.parametrize("name, args", [("role_revoke", {"profile": "console"}),

@@ -5,7 +5,7 @@ GGG standard (ggg.did) are in ggg_methods.
 """
 import json
 
-from basilisk import Async, StableBTreeMap, init, post_upgrade, query, text, update, void
+from basilisk import Async, StableBTreeMap, ic, init, inspect_message, post_upgrade, query, text, update, void
 from basilisk.canisters.management import HttpResponse, HttpTransformArgs
 from ic_python_db import Database
 
@@ -18,7 +18,7 @@ fastjson.install()
 
 from api import setup  # noqa: E402
 from core import journal_signing  # noqa: E402
-from core.op import endpoint, run as drive  # noqa: E402
+from core.op import endpoint, refusal, run as drive  # noqa: E402
 # basilisk calls a method by looking its name up among main's globals. Reading ``__all__`` loads the module.
 from ggg_methods import *  # noqa: E402, F401, F403
 
@@ -40,6 +40,14 @@ def post_upgrade_() -> void:
     setup.refuse_release_realm()  # before any row is read: basilisk's schema check runs after this function
     setup.start()
     journal_signing.resume()  # timers do not survive an upgrade
+
+
+@inspect_message
+def inspect_message_() -> void:
+    refused = refusal(ic.method_name(), ic.arg_data_raw_size(), ic.arg_data_raw)
+    if refused:
+        ic.trap(refused)  # the caller reads why; not accepting alone gives no reason
+    ic.accept_message()
 
 
 @query
