@@ -39,7 +39,8 @@ def check(op, args):
 def within(path, bound, value):
     """``value`` against its ``bound``: ``(min, max)`` for a number, a dict of the bounds of a record's fields, or
     ``[element]`` for a list. Where Realms GOS keeps a list of records as a map (ggg_api.KEYED), the map's values are the
-    elements. A value that is not the shape a bound expects is left to the operation, which refuses it."""
+    elements; of a list of names with a number each (ggg_api.MAPS), the numbers. A value that is not the shape a bound
+    expects is left to the operation, which refuses it."""
     if bound == "date":
         if isinstance(value, str) and value and not value.lstrip("-").isdigit():  # "" is no date, as null is
             day(path, value)
@@ -56,6 +57,8 @@ def within(path, bound, value):
             for name, inner in bound.items():
                 if value.get(name) is not None:
                     within(f"{path}.{name}", inner, value[name])
+        elif len(bound) == 1:
+            within(path, *bound.values(), value)
     elif isinstance(value, (list, dict)):
         for key, item in (enumerate(value) if isinstance(value, list) else value.items()):
             within(f"{path}[{key}]", bound[0], item)

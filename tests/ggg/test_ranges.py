@@ -150,6 +150,10 @@ def test_a_list_kept_as_a_map_has_its_values_checked_as_the_elements():
     ranges.check("bids_reveal", {"openings": {"B-1": {"price": MONEY}}})
     with pytest.raises(Fail, match="openings"):
         ranges.check("bids_reveal", {"openings": {"B-1": {"price": MONEY + 1}}})
+    ranges.check("quarter_report", {"zones": {"north": 0, "south": 12}})
+    for people in (-1, 1.5):
+        with pytest.raises(Fail, match=r"zones\[south\]"):
+            ranges.check("quarter_report", {"zones": {"north": 3, "south": people}})
 
 
 def test_an_operation_with_no_numbers_has_no_bounds():
