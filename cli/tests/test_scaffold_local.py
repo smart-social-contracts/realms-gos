@@ -1,6 +1,7 @@
 """`realms new extension|codex` scaffolding and `realms local` helpers."""
 
 import ast
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -147,6 +148,26 @@ def _half_started(tmp_path, monkeypatch, **extra):
     state = {"version": "v0.7.0-rc5", "port": 8000, "canisters": {"file_registry": "x", "realm_frontend": "y", "realm_backend": "z"}, **extra}
     (tmp_path / "state.json").write_text(json.dumps(state))
     return state
+
+
+def test_a_release_is_used_only_when_its_checksums_list_every_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("REALMS_HOME", str(tmp_path))
+    files = {"realm-backend-v0.8.3.wasm.gz": b"backend", "realm-frontend-v0.8.3.tar.gz": b"frontend"}
+    listing = [f"{hashlib.sha256(data).hexdigest()}  {name}" for name, data in files.items()]
+    assets = {**files, "file_registry.wasm.gz": b"registry", "checksums-v0.8.3.txt": "\n".join(listing[:1]).encode()}
+    monkeypatch.setattr(local, "_read", lambda req, timeout: assets[req.full_url.rsplit("/", 1)[-1]])
+
+    def refused(why):
+        with pytest.raises(typer.Exit):
+            local.fetch_release("v0.8.3")
+        return why in " ".join(capsys.readouterr().out.split())
+
+    assert refused("realm-frontend-v0.8.3.tar.gz is not in the checksums")
+    (tmp_path / "cache/realms-gos/v0.8.3/checksums-v0.8.3.txt").write_text("\n".join(listing))
+    assert refused("checksum mismatch for file_registry.wasm.gz")
+    monkeypatch.setattr(local, "FILE_REGISTRY_SHA256", hashlib.sha256(b"registry").hexdigest())
+    assert {name: path.read_bytes() for name, path in local.fetch_release("v0.8.3").items()} == {
+        "realm_backend": b"backend", "realm_frontend": b"frontend", "file_registry": b"registry"}
 
 
 def test_start_resumes_core_extensions_after_a_failed_build(tmp_path, monkeypatch):
