@@ -14,7 +14,7 @@ import fake_chain
 import ggg_methods
 import world
 from core import chain, legislation
-from core.op import dispatch, endpoint_reply, ops, run
+from core.op import dispatch, endpoint, endpoint_reply, ops, run
 
 HERE = Path(__file__).resolve().parent
 TABLE = HERE / "canister_methods.md"
@@ -82,7 +82,7 @@ def test_run_answers_a_public_read_to_another_canister_only(caller):
     world.build()
     fake_chain.state["caller"] = caller
     for name in ("realm_numbers", "realm_info", "status"):
-        refused = json.loads(run(dispatch(name, "{}", outward=endpoint_reply(), ingress=True)))
+        refused = json.loads(run(endpoint(name, "{}")))
         assert (refused["ok"], refused["kind"]) == (False, "invalid_argument") and "read, not run" in refused["error"]
         assert json.loads(run(dispatch(name, "{}", query=True, outward=endpoint_reply())))["ok"]
 
@@ -90,19 +90,30 @@ def test_run_answers_a_public_read_to_another_canister_only(caller):
 def test_run_answers_a_public_read_to_another_realm_and_runs_the_rest():
     world.build()
     fake_chain.state["caller"] = fake_chain.SELF  # a canister: as a quarter calling its capital (chain.call_op)
-    assert json.loads(run(dispatch("realm_info", "{}", outward=endpoint_reply(), ingress=True)))["ok"]
+    assert json.loads(run(endpoint("realm_info", "{}")))["ok"]
     fake_chain.state["caller"] = "alice"
-    assert json.loads(run(dispatch("me", "{}", outward=endpoint_reply(), ingress=True)))["ok"]  # a member's read
-    made = json.loads(run(dispatch("proposal_create", json.dumps({"title": "Solar panels"}), outward=endpoint_reply(),
-                                   ingress=True)))
+    assert json.loads(run(endpoint("me", "{}")))["ok"]  # a member's read
+    made = json.loads(run(endpoint("proposal_create", json.dumps({"title": "Solar panels"}))))
     assert made["ok"]
 
 
-def test_the_run_endpoint_marks_its_calls_as_ingress():
-    run_fn = next(f for f in ast.walk(main()) if isinstance(f, ast.FunctionDef) and f.name == "run")
-    calls = [c for c in ast.walk(run_fn) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "dispatch"]
-    assert calls and all(any(k.arg == "ingress" and getattr(k.value, "value", None) is True for k in c.keywords)
-                         for c in calls)
+def test_the_canisters_own_methods_go_through_endpoint():
+    """The way in that marks its calls as ingress and takes texts only."""
+    called = {f.name: {getattr(c.func, "id", "") for c in ast.walk(f) if isinstance(c, ast.Call)}
+              for f in main().body if isinstance(f, ast.FunctionDef)}
+    assert all("endpoint" in called[name] for name in ("read", "run", "set_join_screen", "frontend_pin"))
+    assert not any("dispatch" in names for names in called.values())
+
+
+@pytest.mark.parametrize("query", [False, True])
+@pytest.mark.parametrize("name, args", [
+    ("me", {}), ("me", {"note": b"\x00"}), ("me", b"{}"), ("me", None), ("me", 7), ({"me": None}, "{}"), (b"me", "{}")])
+def test_a_name_or_arguments_that_are_no_text_are_refused(name, args, query):
+    world.build()
+    fake_chain.state["caller"] = "alice"
+    refused = json.loads(run(endpoint(name, args, query=query)))
+    assert (refused["ok"], refused["kind"]) == (False, "invalid_argument") and "are texts" in refused["error"]
+    assert json.loads(run(endpoint("me", "{}", query=query)))["ok"]
 
 
 @pytest.mark.parametrize("caller", [fake_chain.ANONYMOUS, "alice", "ctl", "rrkah-fqaaa-aaaaa-aaaaq-cai"])

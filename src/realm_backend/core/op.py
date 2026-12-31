@@ -545,6 +545,15 @@ def endpoint_reply():
     return not chain.is_canister(chain.caller())
 
 
+def endpoint(name, arg, query=False):
+    """``dispatch`` for the canister's own methods, which take texts only: basilisk hands Python whatever type the caller
+    encoded."""
+    if not (isinstance(name, str) and isinstance(arg, str)):
+        return json.dumps({"ok": False, "error": "the operation's name and its arguments, as JSON, are texts",
+                           "kind": Fail.kind})
+    return (yield from dispatch(name, arg, query=query, outward=endpoint_reply(), ingress=not query))
+
+
 def call(name, args=None, user=None, origin="user", by=None, root=None):
     """Run an operation from Python (REPL, codex effects, replays, the shell) and return its result as a dict. ``by`` is
     the delegate that signs for ``user`` under a power of attorney; ``root`` the origin of the call that led here."""
