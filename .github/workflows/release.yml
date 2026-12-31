@@ -346,8 +346,10 @@ jobs:
           # manifest.json inside; its *bundle hash* is what a sheet pins in
           # registry.publish[].sha256 and what /files → Upload bundle verifies.
           # casals_cli.bundle is stdlib-only, so a bare clone is enough.
-          # At the Casals release the conductors run, not main: the bundle format must not depend on the day of the cut.
-          git clone --depth 1 --branch v0.7.0 https://github.com/smart-social-contracts/Casals /tmp/casals
+          # At the commit of the Casals release the conductors run (v0.7.0), not main: the bundle format must not depend
+          # on the day of the cut.
+          git clone --quiet https://github.com/smart-social-contracts/Casals /tmp/casals
+          git -C /tmp/casals checkout --quiet d1d45efedb08cb7df83bafeeb718b6c9d4c6954b
           (cd /tmp/casals && python3 -m casals_cli.bundle "$GITHUB_WORKSPACE/src/realm_frontend/dist" \
              -o "$GITHUB_WORKSPACE/realm_frontend.tar.gz" --manifest "$GITHUB_WORKSPACE/realm_frontend.manifest.json")
           echo "✅ Frontend bundle built ($(stat -c%s realm_frontend.tar.gz) bytes)"
