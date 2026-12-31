@@ -34,6 +34,7 @@ from realms.cli.commands.new import (
     assert_credits_sufficient,
     build_portal_manifest,
     check_ic_members_policy,
+    check_manifest_size,
     classify_identity,
     ensure_founder_installed,
     format_stage_catalog,
@@ -245,6 +246,13 @@ class TestSubnet:
 
 
 class TestPortalManifest:
+    def test_manifest_size_counts_escaped_letters(self):
+        realm = dict(name="Acme", slug="acme", network="staging", version="main", founder="aaaaa-aa",
+                     subnet={"choice": "automatic"})
+        check_manifest_size(build_portal_manifest(**realm, manifesto="a" * 2000, welcome_message="b" * 500))
+        with pytest.raises(StageError, match="shorten the manifesto"):
+            check_manifest_size(build_portal_manifest(**realm, manifesto="\u044f" * 2000))
+
     def test_includes_casals_federation_founder_not_github_urls(self):
         manifest = build_portal_manifest(
             name="Acme",

@@ -721,7 +721,7 @@
         {/if}
         
         {#if $realmManifesto}
-          <p class={cn('text-lg', coverFailed ? 'text-gray-700' : 'text-white/90')}>
+          <p class={cn('text-lg max-h-[40vh] overflow-y-auto', coverFailed ? 'text-gray-700' : 'text-white/90')}>
             {$realmManifesto}
           </p>
         {/if}

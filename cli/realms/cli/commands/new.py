@@ -56,6 +56,8 @@ _PRINCIPAL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+$")
 BRANDING_MAX_BYTES = 700 * 1024
 MANIFESTO_MAX_CHARS = 2000
 WELCOME_MAX_CHARS = 500
+# The portal's limit too: the installer keeps 8,190 characters, with each non-ASCII one written as \uXXXX.
+MANIFEST_MAX_CHARS = 7000
 NAME_MIN_CHARS = 3
 SLUG_MIN_CHARS = 3
 
@@ -406,6 +408,16 @@ def build_portal_manifest(
             str(k): bool(v) for k, v in test_flags.items()
         }
     return manifest
+
+
+def check_manifest_size(manifest: Dict[str, Any]) -> None:
+    size = len(json.dumps(manifest))
+    if size > MANIFEST_MAX_CHARS:
+        _fail(
+            "deploy",
+            f"the deployment manifest is {size} characters, the most is {MANIFEST_MAX_CHARS}: shorten the "
+            "manifesto or the welcome message (a letter outside ASCII counts as 6, an emoji as 12)",
+        )
 
 
 def _normalize_codex_package(
@@ -2769,6 +2781,7 @@ def new_command(
                 infra["file_registry_canister_id"] = live_fr
             if live_mp:
                 infra["marketplace_canister_id"] = live_mp
+            check_manifest_size(manifest)
             ensure_conductor_cycles_for_realm(gaas, network, identity)
             job_id = request_deployment(manifest, registry_id, network, identity)
             console.print(f"  job_id {job_id}")
