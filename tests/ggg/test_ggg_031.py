@@ -2,6 +2,8 @@
 with the licence names kept for stored actions and extensions, filings and their messages, dependants, dates written
 YYYY-MM-DD, a token's rounding, federal votes listed, and quarters without splitting or merging."""
 
+import json
+
 import pytest
 
 import fake_chain
@@ -100,6 +102,7 @@ def reviewer():
 def test_a_guardian_registers_a_dependant_and_answers_for_them_once_verified():
     reviewer()
     a = ok("dependant_register", "alice", date_of_birth="2018-03-02", ref="file:birth-certificate")["attribute"]
+    assert "2018-03-02" not in json.dumps(ok("realm_export", "ctl", entity="Human"))
     child = Human[Attribute[a].value]
     assert (child.user, child.date_of_birth, child.guardian_attributes) == ("", "2018-03-02", [a])
     from api.entitlements import answers_for, guardians
