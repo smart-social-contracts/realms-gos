@@ -1412,7 +1412,7 @@ def unsettled_in(p):
     be reverted (pending) or unclear (unconfirmed): each can end with a reversal or a cancellation, which books in the
     period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
     return [t.id for status in ("scheduled", "sending", "pending", "unconfirmed")
-            for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
+            for t in each(Transfer, "status", status) if next((e.period for e in t.ledger_entries), None) == p]
 
 
 @op("org.manage_budget", governed=realm_wide)

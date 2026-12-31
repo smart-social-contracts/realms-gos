@@ -145,6 +145,14 @@ def test_story_agora_finance():
     assert Transfer[t].status == "completed" and balanced()
 
 
+def test_a_period_closes_with_a_court_ordered_transfer_its_ledger_did_not_confirm():
+    setup_finance()
+    fake_chain.state["replies"][(LEDGER, "force_transfer")] = "canister stopped"
+    t = ok("token_force_transfer", "ctl", symbol="REALM", amount=5, to="alice", **{"from": "mallory"})["transfer"]
+    assert Transfer[t].status == "unconfirmed" and not list(Transfer[t].ledger_entries)
+    assert ok("period_close", "bob", period="FY2026")["status"] == "closed"
+
+
 def test_I_FIN_1_every_transaction_balances():
     setup_finance()
     allocate(ROADS=25)
