@@ -99,6 +99,8 @@ export async function launchThroughWizard(
 		await expect(welcome).toBeVisible({ timeout: 30_000 });
 		await welcome.fill(WELCOME);
 		await frame.locator('#manifesto').fill(MANIFESTO);
+		await expect(frame.getByText(`${WELCOME.length} / 500`, { exact: true })).toBeVisible();
+		await expect(frame.getByText(`${MANIFESTO.length} / 2000`, { exact: true })).toBeVisible();
 		await snap(page, 'branding');
 		await toolbarButton(frame, 'Continue').click();
 	});

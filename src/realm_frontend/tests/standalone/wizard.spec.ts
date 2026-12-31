@@ -20,7 +20,7 @@ import { LAUNCH_TIMEOUT, launchThroughWizard, toolbarButton } from './fixtures/w
 
 const CODEX = process.env.E2E_CODEX || 'agora';
 const WELCOME = 'Welcome to the e2e realm, built by the wizard.';
-const MANIFESTO = 'Every step of setup is tested.';
+const MANIFESTO = 'Every step of setup is tested. '.repeat(64).trim();
 
 let realm: StandaloneRealm;
 
