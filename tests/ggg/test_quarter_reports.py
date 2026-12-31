@@ -94,7 +94,7 @@ def test_one_who_leaves_and_one_who_comes_while_the_quarters_open_their_legs_are
     ({"yes": 3, "no": 1}, "more votes than the 3 voters"),
     ({"no": -1}, "between 0"),
     ({"yes": "2"}, "whole numbers"),
-    ({"abstain": True}, "whole numbers"),
+    ({"abstain": True}, "whole number"),
     ({"outcome": "maybe"}, "passed or failed"),
 ])
 def test_the_numbers_of_a_leg_add_up(figures, why):

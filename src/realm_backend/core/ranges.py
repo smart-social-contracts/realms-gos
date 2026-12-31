@@ -1,5 +1,5 @@
-"""Range enforcement: a number outside the bounds GGG gives it is refused with InvalidArgument, before anything is
-written. The bounds are ggg_ranges.RANGES, generated from ggg.did by scripts/ggg_candid.py.
+"""Range enforcement: a number outside the bounds GGG gives it, or not a whole one where GGG gives whole numbers, is
+refused with InvalidArgument, before anything is written. The bounds are ggg_ranges.RANGES, generated from ggg.did by scripts/ggg_candid.py.
 
 A GGG Date argument (``"date"`` there) is taken as GGG writes it, ``YYYY-MM-DD``, or as the seconds the operations keep
 it in; ``dated`` turns the first into the second before anything else reads the call, and a text that is not a real
@@ -49,6 +49,8 @@ def within(path, bound, value):
         number = numeral(value)
         if number is not None and not bound[0] <= number <= bound[1]:
             raise Fail(f"{path} is {value}: it must be between {bound[0]} and {bound[1]}")
+        if isinstance(value, bool) or number is not None and number % 1:
+            raise Fail(f"{path} is a whole number, not {value}")
     elif isinstance(bound, dict):
         if isinstance(value, dict):
             for name, inner in bound.items():

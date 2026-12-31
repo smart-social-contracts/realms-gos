@@ -133,10 +133,17 @@ def test_money_and_rates_are_checked_where_they_are_nested_or_written_as_text(ar
         ranges.check("loan_create", args)
 
 
-@pytest.mark.parametrize("args", [{"amount": "plenty"}, {"amount": None}, {"amount": True}, {"term": "a year"},
+@pytest.mark.parametrize("args", [{"amount": "plenty"}, {"amount": None}, {"term": "a year"},
                                   {"term": {"count": "many"}}, {"rate": [1]}])
 def test_what_is_no_number_is_left_to_the_operation_to_refuse(args):
     ranges.check("loan_create", args)
+
+
+@pytest.mark.parametrize("value", [1.9, 0.5, True, False])
+def test_a_number_is_a_whole_one_and_no_boolean(value):
+    with pytest.raises(Fail, match="amount is a whole number"):
+        ranges.check("loan_create", {"amount": value})
+    ranges.check("loan_create", {"amount": 2.0, "rate": "3"})
 
 
 def test_a_list_kept_as_a_map_has_its_values_checked_as_the_elements():
