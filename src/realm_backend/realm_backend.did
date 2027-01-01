@@ -149,7 +149,7 @@ type ContractDetail = record { contract : Contract; amendments : vec ContractAme
 type SweepRule = record { fund : text; symbol : text; into : text; keep : nat };
 type TreasuryConfig = record { epoch : nat64; anchor_month : nat8; source_fund : text; auto_allocate : bool; sweep : vec SweepRule };
 type Treasury = record { id : text; config : TreasuryConfig; debt_outstanding : nat };
-type Token = record { id : text; ledger : principal; indexer : opt principal; decimals : nat8; fee : nat; rounding : opt nat8 };
+type Token = record { id : text; ledger : principal; indexer : opt principal; decimals : nat8; fee : nat; rounding : opt nat8; active : opt bool };
 type NFTToken = record { id : text; canister : principal; name : text; description : text; transferable : bool; required_entitlement : opt text; supply_cap : opt nat; total_supply : nat };
 type Balance = record { symbol : text; amount : nat };
 type Fund = record { id : text; name : text; kind : text; department : opt text; balances : vec Balance; allocation_rule : opt text };
@@ -349,6 +349,7 @@ type ReportPage = record { items : vec FinancialReport; next : opt text };
 type Account = record { owner : principal; subaccount : opt blob };
 type TreasuryConfigureArgs = record { epoch : opt nat64; anchor_month : opt nat8; source_fund : opt text; auto_allocate : opt bool; sweep : opt vec SweepRule };
 type TokenRegisterArgs = record { symbol : text; ledger : principal; indexer : opt principal; decimals : opt nat8; fee : opt nat; rounding : opt nat8 };
+type TokenSetActiveArgs = record { symbol : text; active : bool };
 type NFTTokenRegisterArgs = record { symbol : text; canister : principal; name : opt text; description : opt text; transferable : opt bool; required_entitlement : opt text; supply_cap : opt nat };
 type TransferCreateArgs = record { fund : text; to : Ref; amount : nat; symbol : opt text; category : opt text; description : opt text; contract : opt text; on_behalf_of : opt principal; due_at : opt Date; committed : opt bool };
 type TransferRevertArgs = record { transfer : text; reason : opt text };
@@ -827,6 +828,7 @@ service : (text) -> {
   "ggg_loan_list" : (LoanListArgs) -> (LoanPageReply) query;
   "ggg_treasury_configure" : (TreasuryConfigureArgs) -> (GovernedReply);
   "ggg_token_register" : (TokenRegisterArgs) -> (GovernedReply);
+  "ggg_token_set_active" : (TokenSetActiveArgs) -> (GovernedReply);
   "ggg_nft_token_register" : (NFTTokenRegisterArgs) -> (GovernedReply);
   "ggg_transfer_create" : (TransferCreateArgs) -> (GovernedReply);
   "ggg_transfer_revert" : (TransferRevertArgs) -> (GovernedReply);

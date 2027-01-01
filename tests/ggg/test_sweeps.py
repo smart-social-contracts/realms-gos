@@ -10,7 +10,7 @@ from core import candid, principal
 from ggg import FiscalPeriod, LedgerEntry, Quarter, Realm, Sweep
 from kit import call, direct, fire_timers, later, ok, timers_but_the_look
 from test_quarters import CAPITAL
-from test_treasury import LEDGER, finish, ledger_ok, payouts, receive, setup_finance, start, suspended
+from test_treasury import LEDGER, deactivate, finish, ledger_ok, payouts, receive, setup_finance, start, suspended
 
 RULE = {"fund": "ROOT", "symbol": "REALM", "into": "ROADS", "keep": 100}
 TO = {"owner": CAPITAL, "subaccount": None}
@@ -209,6 +209,28 @@ def test_a_sweep_the_ledger_does_not_show_yet_stays_sent_until_a_report_or_sweep
     assert ok("sweep_confirm", "bob", sweep=out["sweep"])["status"] == "booked" and roads() == before + 890
     assert ok("quarter_sweep_report", REAL_NORTH, **shown_report())["status"] == "booked" and roads() == before + 890
     assert call("sweep_confirm", "bob", sweep=out["sweep"])["kind"] == "conflict"
+
+
+def test_a_sweep_in_a_deactivated_token_is_booked_by_the_capital(real_capital):
+    before = roads()
+    del fake_chain.state["replies"][BLOCKS]
+    sweep = ok("quarter_sweep_report", REAL_NORTH, **shown_report())["sweep"]
+    deactivate()
+    fake_chain.state["replies"][BLOCKS] = blocks_reply()
+    assert ok("sweep_confirm", "bob", sweep=sweep)["status"] == "booked" and roads() == before + 890
+
+
+def test_a_quarter_settles_a_sweep_in_a_deactivated_token_and_sweeps_what_is_left_of_it(monkeypatch):
+    north(monkeypatch)
+    fake_chain.state["replies"][ICRC1] = Exception("no answer")
+    (s,) = sweep_now()
+    Sweep[s.id].status = "needs_check"
+    deactivate()
+    assert ok("sweep_resolve", "ctl", sweep=s.id, block=77)["status"] == "sent" and held() == 100
+    treasury.Fund["ROOT"].balances = {"REALM": 500}  # an invoice that was open is paid
+    later(EPOCH)
+    ledger_ok(78)
+    assert [(x.amount, x.status) for x in sweep_now() if x.id != s.id] == [(390, "booked")] and held() == 100
 
 
 @pytest.mark.parametrize("block", [dict(amount=10 ** 12), dict(memo="SW-2"), dict(sender=REAL_CAPITAL),

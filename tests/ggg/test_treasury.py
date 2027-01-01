@@ -11,8 +11,8 @@ import fake_chain
 from api import treasury
 import world
 from ggg import (Proposal, AllocationRule, Budget, Delegation, Department, Event, FinancialReport, FiscalPeriod, Fund,
-                 Invoice, LedgerEntry, Organization, PaymentAccount, Position, Token, Transfer, Realm)
-from kit import call, denied, ok, rows
+                 Invoice, LedgerEntry, NFTToken, Organization, PaymentAccount, Position, Token, Transfer, Realm)
+from kit import call, denied, ok, rows, stored_by_the_release_before
 
 LEDGER = "realm-ledger"
 FY2026 = {"period": "FY2026", "starts_at": 1_767_225_600, "ends_at": 1_798_761_600}
@@ -705,10 +705,154 @@ def test_a_ledger_and_an_indexer_are_canister_ids():
     ok("token_register", "bob", symbol="ckUSDC", ledger="ckusdc-ledger", indexer="ckusdc-index")
 
 
+@pytest.mark.parametrize("other, kept", [({"ledger": "new-ledger"}, "ledger, realm-ledger"),
+                                         ({"decimals": 6}, "decimals, 8")])
+def test_once_the_realm_has_launched_a_token_keeps_its_ledger_and_its_decimals(other, kept):
+    """Though nothing is held or billed in it: another ledger is another symbol."""
+    setup_finance()
+    Token["REALM"].ledger = "first-ledger"
+    args = {"symbol": "REALM", "ledger": LEDGER, "decimals": 8}
+    ok("token_register", "bob", **args)  # in setup it is corrected
+    Realm["1"].status = "alpha"
+    world.policy(Department["Administration"], 2, 3)
+    refused = call("token_register", "bob", **{**args, **other})
+    assert refused["kind"] == "conflict" and f"REALM keeps its {kept}," in refused["error"], refused
+    assert "under another symbol" in refused["error"] and Proposal.count() == 0  # refused before anybody votes
+    assert ok("token_register", "bob", **args, fee=20)["requires_vote"]
+    world.policy(Department["Administration"], 1, 1)
+    ok("token_register", "ctl", **args, fee=20)
+    ok("token_register", "ctl", **{**args, "symbol": "REALM2", **other})
+    assert (Token["REALM"].ledger, Token["REALM"].decimals, Token["REALM"].fee, Token["REALM2"].active) == (
+        LEDGER, 8, 20, True)
+
+
+def test_once_the_realm_has_launched_a_collection_keeps_the_canister_it_has_minted_in():
+    setup_finance()
+    ok("nft_token_register", "bob", symbol="LAND", canister="a")
+    NFTToken["LAND"].total_supply = 1
+    ok("nft_token_register", "bob", symbol="LAND", canister="b")  # in setup it is corrected
+    Realm["1"].status = "alpha"
+    refused = call("nft_token_register", "ctl", symbol="LAND", canister="c")
+    assert refused["kind"] == "conflict" and "LAND keeps its canister, b," in refused["error"], refused
+    ok("nft_token_register", "ctl", symbol="LAND", canister="b", name="Parcels")
+    NFTToken["LAND"].total_supply = 0  # the land register names LAND alone: one that holds no token is corrected
+    ok("nft_token_register", "ctl", symbol="LAND", canister="c")
+    assert (NFTToken["LAND"].canister, NFTToken["LAND"].name) == ("c", "Parcels")
+
+
+def deactivate(symbol="REALM"):
+    """The realm counts in another token from now on, and deactivates ``symbol``."""
+    Token(id="NEXT", ledger="next-ledger")
+    Realm["1"].accounting_currency = "NEXT"
+    assert ok("token_set_active", "bob", symbol=symbol, active=False)["token"] == symbol
+
+
+def test_a_deactivated_token_takes_no_new_invoice_payroll_or_scheduled_transfer_until_it_is_activated_again():
+    setup_finance()
+    receive(1_000)
+    deactivate()
+    bill = {"payer": "alice", "amount": 5, "items": one_item(5), "symbol": "REALM"}
+    later = {"fund": "ROOT", "to": "carla", "amount": 5, "symbol": "REALM", "due_at": fake_chain.now() + 60}
+    salaries = {"department": "Infrastructure", "period": "2026-11", "symbol": "REALM"}
+    before = Invoice.count(), Transfer.count(), LedgerEntry.count()
+    for name, who, args in (("invoice_create", "bob", bill), ("transfer_create", "ctl", later),
+                            ("payroll_run", "bob", salaries), ("payroll_run", "bob", {**salaries, "limit": 5})):
+        refused = call(name, who, **args)
+        assert refused.get("kind") == "conflict" and "REALM is deactivated" in refused["error"], (name, refused)
+    assert (Invoice.count(), Transfer.count(), LedgerEntry.count()) == before
+    ok("token_set_active", "bob", symbol="REALM", active=True)
+    ok("invoice_create", "bob", **bill)
+    assert ok("transfer_create", "ctl", **later)["status"] == "scheduled"
+
+
+def test_what_is_open_in_a_deactivated_token_ends_and_its_balance_moves_out():
+    setup_finance()
+    receive(1_000)
+    ledger_ok()
+    late = ok("invoice_create", "bob", payer="alice", amount=70, items=one_item(70), due_at=fake_chain.now() + 1)["invoice"]
+    due = {"fund": "ROOT", "to": "carla", "amount": 100, "due_at": fake_chain.now() + 60}
+    paid, dropped = (ok("transfer_create", "ctl", **due)["transfer"] for _ in range(2))
+    lost = treasury.reserve(treasury.period(), treasury.source_fund(), "carla", "REALM", 100, "grant")
+    lost.status = "pending"
+    fake_chain.state["now"] += 2
+    balance_reply(0)
+    assert ok("invoice_check", "alice", invoice=late)["status"] == "overdue"
+    deactivate()
+    assert ok("transfer_pay", "ctl", transfer=paid)["status"] == "completed"
+    assert ok("transfer_revert", "ctl", transfer=dropped)["status"] == "cancelled"
+    assert ok("transfer_revert", "ctl", transfer=lost.id)["status"] == "failed"
+    extra = ok("invoice_surcharge", "bob", invoice=late, amount=5, due_at=fake_chain.now() + 60)["surcharge"]
+    assert Invoice[extra].symbol == "REALM"  # of the same debt
+    ok("token_register", "bob", symbol="REALM", ledger=LEDGER, fee=10)  # its ledger's fee can still change
+    balance_reply(70)
+    assert ok("invoice_check", "alice", invoice=late)["status"] == "paid" and Invoice[late].payment["collected"]
+    held = funds()["ROOT"]
+    assert held == 1_000 - 110 + 60
+    assert ok("transfer_create", "ctl", fund="ROOT", to="carla", amount=held - 10, symbol="REALM")["status"] == "completed"
+    assert funds()["ROOT"] == 0 and balanced()
+
+
+def test_a_payroll_begun_in_a_token_is_paid_to_its_end_after_it_is_deactivated():
+    fund = setup_finance()["Infrastructure"].fund
+    world.seat("infrastructure.clerk", "dana", fund.department)
+    for seat in ("infrastructure.clerk", "infrastructure.planning_officer"):
+        Position[seat].salary = 40
+    fund.balances = {"REALM": 100}
+    ledger_ok()
+    pay = {"department": "Infrastructure", "period": "2026-11", "symbol": "REALM", "limit": 1}
+    assert ok("payroll_run", "bob", **pay)["unpaid"] == 1
+    deactivate()
+    assert (ok("payroll_run", "bob", **pay)["seats"], funds()["ROADS"]) == (1, 0)
+    assert "REALM is deactivated" in call("payroll_run", "bob", **{**pay, "period": "2026-12"})["error"]
+
+
+def test_the_accounting_currency_is_not_deactivated_and_only_yes_or_no_changes_a_token():
+    setup_finance()
+    ok("token_register", "bob", symbol="ckUSDC", ledger="ckusdc-ledger", decimals=6)
+    world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"
+    for currency in ("", "REALM"):  # none chosen: the oldest token is
+        Realm["1"].accounting_currency = currency
+        refused = call("token_set_active", "bob", symbol="REALM", active=False)
+        assert refused["kind"] == "conflict" and "set another one first" in refused["error"], refused
+    assert call("token_set_active", "bob", symbol="NOPE", active=False)["kind"] == "not_found"
+    assert "true or false" in call("token_set_active", "bob", symbol="ckUSDC", active=0)["error"]
+    assert Proposal.count() == 0 and Token["ckUSDC"].active is Token["REALM"].active is True
+    assert ok("token_set_active", "bob", symbol="ckUSDC", active=False)["requires_vote"] and Token["ckUSDC"].active
+
+
+def test_a_token_registered_before_tokens_could_be_deactivated_is_active():
+    setup_finance()
+    stored_by_the_release_before(Token, "REALM", "active")
+    assert Token["REALM"].active is True and billed(20)
+    deactivate()
+    assert [(t["id"], t["active"]) for t in ok("treasury_view", "bob")["tokens"]] == [("REALM", False), ("NEXT", True)]
+
+
+def test_a_court_ordered_transfer_without_an_answer_does_not_hold_up_the_periods_close():
+    """No fund paid it, so it has no entry, and nothing can revert it."""
+    setup_finance()
+    Transfer(id="TR-9", sender="mallory", to="dana", symbol="REALM", amount=5, status="unconfirmed", at=1)
+    assert ok("period_close", "bob", period="FY2026")["status"] == "closed"
+
+
+def test_a_court_ordered_transfer_books_nothing_in_a_period_that_closed_while_the_ledger_answered():
+    setup_finance()
+
+    def closing(_):
+        treasury.period().status = "closed"
+        return "(variant { Ok = 7 : nat })"
+
+    fake_chain.peer(LEDGER, force_transfer=closing)
+    t = ok("token_force_transfer", "ctl", symbol="REALM", amount=5, to="alice", **{"from": "mallory"})["transfer"]
+    assert Transfer[t].status == "completed" and {e.period for e in Transfer[t].ledger_entries} == {None}
+
+
 def test_registries_are_bounded(monkeypatch):
     setup_finance()
     monkeypatch.setattr(treasury, "REGISTRY", 2)
     ok("token_register", "bob", symbol="ckUSDC", ledger="x")
+    ok("token_set_active", "bob", symbol="ckUSDC", active=False)  # it still counts: its balance is still read
     assert "registry is full" in call("token_register", "bob", symbol="ckETH", ledger="y")["error"]
     ok("token_register", "bob", symbol="ckUSDC", ledger="z")
     ok("nft_token_register", "bob", symbol="LAND", canister="a")
@@ -1455,7 +1599,7 @@ def test_payment_accounts_are_own():
 
 
 FINANCE_OPS = ["treasury_view", "ledger_view", "report_view", "treasury_configure", "token_register",
-               "nft_token_register", "transfer_create", "transfer_revert", "invoice_create", "invoice_refresh",
+               "token_set_active", "nft_token_register", "transfer_create", "transfer_revert", "invoice_create", "invoice_refresh",
                "fund_create", "period_open", "period_close", "budget_draft", "budget_propose", "budget_amend",
                "allocation_rule_draft", "allocation_rule_propose", "payroll_run", "report_issue",
                "token_force_transfer", "token_freeze"]

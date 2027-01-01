@@ -119,6 +119,7 @@ OPERATIONS = {
     "loan_list": ("direct", "see", None, None),
     "treasury_configure": ("direct", "setup", "admin", None),
     "token_register": ("direct", "setup", "admin", None),
+    "token_set_active": ("direct", "setup", "admin", None),
     "nft_token_register": ("direct", "setup", "admin", None),
     "transfer_create": ("direct", "money", None, None),
     "transfer_revert": ("direct", "money", None, None),

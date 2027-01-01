@@ -72,3 +72,14 @@ def fire_schedules():
 def rows(cls):
     """Every row of ``cls``: for checking results in tests, never in canister code."""
     return cls.load_some(1, max(cls.max_id(), 1))
+
+
+def stored_by_the_release_before(entity, alias, *fields):
+    """Save the row of ``entity`` named ``alias`` as the release before this one stored it, without ``fields``, and
+    forget the loaded copy: what the realm reads after an upgrade."""
+    from ic_python_db import Database
+
+    db = Database.get_instance()
+    row = {k: v for k, v in db.load(entity.__name__, entity[alias]._id).items() if k not in fields}
+    db.save(entity.__name__, entity[alias]._id, row)
+    db.clear_registry()

@@ -140,6 +140,7 @@ Flags:
 | `loan_list` | `treasury.view` | read, delegable |  |
 | `treasury_configure` | `treasury.manage` | delegable, governed |  |
 | `token_register` | `treasury.manage` | delegable, governed |  |
+| `token_set_active` | `treasury.manage` | delegable, governed | a surcharge on an overdue invoice is still billed in its token, deactivated or not |
 | `nft_token_register` | `treasury.manage` | delegable, governed |  |
 | `transfer_create` | `transfer.create` | delegable, governed |  |
 | `transfer_revert` | `transfer.delete` | delegable, governed |  |

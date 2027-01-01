@@ -132,6 +132,60 @@ def test_a_ledger_that_does_not_answer_its_fee_is_refused_before_anything_change
     assert "tokens" not in ok("setup_state", "frank")["done"]
 
 
+def test_settings_that_leave_the_ledger_out_are_refused_when_another_call_changed_it_meanwhile():
+    """The fee and the decimals are those of the ledger the realm had when it was asked."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    for cid in ("first-ledger", "second-ledger"):
+        ledger(cid, fee=10, decimals=8)
+    ok("setup_step", "frank", step="tokens", accounting_currency="E2E", token_canister_id="first-ledger")
+
+    def moved(*_):
+        Realm["1"].token_canister_id = "second-ledger"
+        return "(8 : nat8)"
+
+    fake_chain.peer("first-ledger", icrc1_fee="(10 : nat)", icrc1_decimals=moved)
+    out = call("realm_configure_tokens", "ctl", accounting_currency="NEW")
+    assert not out["ok"] and "ledger changed" in out["error"]
+    assert (Realm["1"].accounting_currency, Token["NEW"]) == ("E2E", None)
+
+
+def test_once_the_realm_has_launched_another_ledger_is_another_currency():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    for cid, decimals in (("e2e-ledger", 8), ("new-ledger", 8), ("six-ledger", 6)):
+        ledger(cid, fee=10, decimals=decimals)
+    ok("setup_step", "frank", step="tokens", accounting_currency="E2E", token_canister_id="e2e-ledger")
+    ok("token_register", "ctl", symbol="USDX", ledger="six-ledger", decimals=6, fee=10)
+    Realm["1"].status = "alpha"
+    world.policy(Department["Administration"], 2, 3)
+
+    def refused(why, **args):
+        fake_chain.state["calls"].clear()
+        out = call("realm_configure_tokens", "ctl", **args)
+        assert out.get("kind") == "conflict" and why in out["error"], out
+        assert fake_chain.state["calls"] == [] and Proposal.count() == 0  # before a ledger is asked or anybody votes
+
+    refused("E2E keeps its ledger, e2e-ledger,", token_canister_id="new-ledger")
+    refused("USDX keeps its ledger, six-ledger,", accounting_currency="USDX", accounting_currency_decimals=6,
+            token_canister_id="new-ledger")
+    refused("USDX keeps its decimals, 6,", accounting_currency="USDX")
+    Token["USDX"].active = False
+    refused("USDX is deactivated", accounting_currency="USDX", accounting_currency_decimals=6)
+    Realm["1"].token_canister_id = ""
+    refused("USDX is deactivated", accounting_currency="USDX", accounting_currency_decimals=6)
+    Realm["1"].token_canister_id = "e2e-ledger"
+    world.policy(Department["Administration"], 1, 1)
+    ok("token_set_active", "ctl", symbol="USDX", active=True)
+    ok("realm_configure_tokens", "ctl", accounting_currency="USDX", accounting_currency_decimals=6)  # its own ledger
+    assert (Realm["1"].accounting_currency, Realm["1"].token_canister_id) == ("USDX", "six-ledger")
+    ok("token_set_active", "ctl", symbol="E2E", active=False)
+    ok("realm_configure_tokens", "ctl", accounting_currency="NEW", accounting_currency_decimals=8,
+       token_canister_id="new-ledger")
+    assert [(t, Token[t].ledger, Token[t].decimals, Token[t].active) for t in ("E2E", "USDX", "NEW")] == [
+        ("E2E", "e2e-ledger", 8, False), ("USDX", "six-ledger", 6, True), ("NEW", "new-ledger", 8, True)]
+
+
 def test_a_tokens_step_without_a_ledger_asks_no_ledger():
     world.build()
     ok("setup_step", "ctl", step="install", network="local", founder="frank")

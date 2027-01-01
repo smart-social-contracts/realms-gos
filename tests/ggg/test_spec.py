@@ -74,7 +74,7 @@ def test_the_ggg_table_lists_every_method_of_ggg_did_and_nothing_else():
     ggg, wildcards = table(GGG_TABLE)
     assert not wildcards
     assert sorted(ggg) == sorted(methods())
-    assert len(ggg) == 275
+    assert len(ggg) == 276
 
 
 def test_each_ggg_operation_has_the_flags_ggg_gives_it():
