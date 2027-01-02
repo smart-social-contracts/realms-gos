@@ -116,8 +116,12 @@ def test_a_fine_already_decided_is_carried_out_in_a_deactivated_token_and_no_new
     Token(id="LATER", ledger="later-ledger")
     bill = Invoice[ok("penalty_execute", "dana", penalty=unregistered.id)["invoice"]]
     assert bill.due_at == unregistered.due_at == fake_chain.now() + 30 * DAY  # the refusal left no due date behind
-    with pytest.raises(AssertionError, match="REALM is deactivated"):
-        trial(a, "alice", "mallory", "Spam again", [fine])
+    for kind in ("fine", "restitution"):
+        with pytest.raises(AssertionError, match="REALM is deactivated"):
+            trial(a, "alice", "mallory", "Spam again", [{**fine, "kind": kind}])
+    with pytest.raises(AssertionError, match="needs a positive amount and a symbol"):
+        trial(a, "alice", "mallory", "Spam again", [{**fine, "amount": 0}])
+    trial(a, "alice", "mallory", "Fraud", [{**fine, "kind": "suspension"}])  # it only names the token
 
 
 def test_penalties_suspend_and_terminate_a_contract():

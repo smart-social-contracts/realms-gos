@@ -109,9 +109,10 @@ def penalty_terms(t):
     if kind in TARGETS and type(row).__name__ not in TARGETS[kind]:
         raise Fail(f"a {kind} applies to {' or '.join(TARGETS[kind])}, not {target}")
     amount = int(t.get("amount", 0))
-    if kind in ("fine", "restitution") and (amount <= 0 or not t.get("symbol")):
-        raise Fail(f"a {kind} needs a positive amount and a symbol")
-    refuse_inactive(t.get("symbol"))
+    if kind in ("fine", "restitution"):
+        if amount <= 0 or not t.get("symbol"):
+            raise Fail(f"a {kind} needs a positive amount and a symbol")
+        refuse_inactive(t["symbol"])
     return {"kind": kind, "target": target, "amount": amount, "symbol": t.get("symbol", ""),
             "due_at": int(t.get("due_at", 0))}
 

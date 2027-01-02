@@ -1249,8 +1249,6 @@ def contract_create(c, args):
     Returns ``contract``.
     Under a mandate, the mandate must be active, ``value`` within its ``max_value``, the contract must end before the
     mandate expires, and you must head or hold an active seat in the mandate's executor department."""
-    from api import treasury
-
     m = find(Mandate, args["mandate"]) if args.get("mandate") else None
     if m is not None:
         check_mandate(c.user, m, args)
@@ -1259,7 +1257,6 @@ def contract_create(c, args):
     value, split = int(args.get("value", 0)), args.get("split") or []
     starts, ends = int(args.get("starts_at", chain.now())), int(args.get("ends_at", 0))
     checked_terms({"value": value, "split": split, "starts_at": starts, "ends_at": ends})
-    treasury.refuse_inactive(args.get("symbol"))
     k = Contract(id=next_id(Contract, "C"), title=args["title"], parties=args.get("parties", []), mandate=m,
                  **origin_of(args), value=value, symbol=args.get("symbol") or Realm["1"].accounting_currency,
                  terms_ref=args.get("terms_ref", ""), terms_hash=args.get("terms_hash", ""), status="active",
@@ -1295,8 +1292,6 @@ def amended_terms(args):
     """The contract ``args`` amend, the terms it has and those it would have after, or why it cannot be amended (ggg
     I-GOV-16): one that has ended is not; the new terms meet the rules of a new contract, its mandate's limits, and the
     value is not below what has been paid on it (ggg I-FIN-11)."""
-    from api import treasury
-
     k = find(Contract, args["contract"])
     if k.status in ("terminated", "fulfilled"):
         raise Conflict(f"{k.id} is {k.status}: a contract that has ended is not amended")
@@ -1308,8 +1303,6 @@ def amended_terms(args):
     checked_terms(after)
     if k.mandate is not None:
         within_mandate(k.mandate, after, k.symbol)
-    if after["value"] > before["value"]:
-        treasury.refuse_inactive(k.symbol)
     paid = Transfer.paid_on(k.id)
     if after["value"] < paid:
         raise Conflict(f"a value of {after['value']} is below the {paid} paid on {k.id}")

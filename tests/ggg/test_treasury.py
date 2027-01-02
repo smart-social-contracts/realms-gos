@@ -10,8 +10,8 @@ import pytest
 import fake_chain
 from api import treasury
 import world
-from ggg import (Proposal, AllocationRule, Budget, Contract, Delegation, Department, Event, FinancialReport, FiscalPeriod,
-                 Fund, Invoice, LedgerEntry, NFTToken, Organization, PaymentAccount, Position, Token, Transfer, Realm)
+from ggg import (Proposal, AllocationRule, Budget, Delegation, Department, Event, FinancialReport, FiscalPeriod, Fund,
+                 Invoice, LedgerEntry, NFTToken, Organization, PaymentAccount, Position, Token, Transfer, Realm)
 from kit import call, denied, ok, rows, stored_by_the_release_before
 
 LEDGER = "realm-ledger"
@@ -726,6 +726,20 @@ def test_once_the_realm_has_launched_a_token_keeps_its_ledger_and_its_decimals(o
         LEDGER, 8, 20, True)
 
 
+def test_once_the_realm_has_launched_its_currency_is_registered_in_the_realms_decimals():
+    """As on a quarter, whose capital set them: it could correct neither."""
+    setup_finance()
+    r, args = Realm["1"], {"symbol": "USDX", "ledger": "usdx-ledger"}
+    r.status, r.accounting_currency, r.accounting_currency_decimals = "beta", "USDX", 6
+    for given in ({}, {"decimals": 8}):  # 8 when it names none
+        refused = call("token_register", "ctl", **args, **given)
+        assert refused.get("kind") == "conflict" and "counts in 6 decimals, not 8" in refused["error"], refused
+    ok("token_register", "ctl", **{**args, "symbol": "OTHER", "ledger": "other-ledger"})
+    ok("token_register", "ctl", **args, decimals=6)
+    ok("token_register", "ctl", **args, fee=20)
+    assert (Token["USDX"].decimals, Token["USDX"].fee, Token["OTHER"].decimals) == (6, 20, 8)
+
+
 def test_once_the_realm_has_launched_a_collection_keeps_the_canister_it_has_minted_in():
     setup_finance()
     ok("nft_token_register", "bob", symbol="LAND", canister="a")
@@ -765,20 +779,14 @@ def test_a_deactivated_token_takes_no_new_invoice_payroll_or_scheduled_transfer_
     assert ok("transfer_create", "ctl", **later)["status"] == "scheduled"
 
 
-def test_nothing_more_is_owed_in_a_deactivated_token_on_an_open_invoice_or_by_a_contract():
+def test_an_open_invoice_in_a_deactivated_token_only_falls():
     setup_finance()
     inv = ok("invoice_create", "bob", payer="alice", amount=70, items=one_item(70))["invoice"]
-    works = ok("contract_create", "ctl", title="Works", value=100, symbol="REALM")["contract"]
     deactivate()
-    for name, args in (("invoice_item_add", {"invoice": inv, "item": {"concept": "late fee", "amount": 1}}),
-                       ("contract_create", {"title": "More works", "value": 1, "symbol": "REALM"}),
-                       ("contract_amend", {"contract": works, "value": 101})):
-        refused = call(name, "ctl", **args)
-        assert refused.get("kind") == "conflict" and "REALM is deactivated" in refused["error"], (name, refused)
+    refused = call("invoice_item_add", "bob", invoice=inv, item={"concept": "late fee", "amount": 1})
+    assert refused.get("kind") == "conflict" and "REALM is deactivated" in refused["error"], refused
     ok("invoice_item_add", "bob", invoice=inv, item={"concept": "discount", "amount": -20})
-    ok("contract_amend", "ctl", contract=works, value=90, ends_at=fake_chain.now() + 60)
-    ok("contract_create", "ctl", title="Works in the new token", value=1)
-    assert (Invoice[inv].amount, Contract[works].value, Contract.count()) == (50, 90, 2)
+    assert Invoice[inv].amount == 50
 
 
 def test_a_realm_that_names_no_currency_counts_in_its_oldest_active_token():

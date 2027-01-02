@@ -769,7 +769,7 @@ def checked_total(items):
 
 def new_invoice(payer, items, symbol, due_at, reason="", facts=None, decided=False):
     """A pending invoice for the sum of its ``items``, in an active token, or in any when it bills what was ``decided``
-    before: a penalty, or the surcharge of an open invoice."""
+    before: a fine or restitution, or the surcharge of an open invoice."""
     find(Token, symbol) if decided else active(symbol)
     amount = checked_total(items)
     return Invoice(id=next_id(Invoice, "INV"), payer=payer_ref(payer), amount=amount, items=items, facts=facts or {},
@@ -1365,14 +1365,17 @@ def keeps_ledger(token, ledger, decimals):
 
 
 def registering(args):
-    """What a token_register call meets whatever the vote decides: canister ids, and a registered token's ledger and
-    decimals (``keeps_ledger``)."""
+    """What a token_register call meets whatever the vote decides: canister ids, a registered token's ledger and decimals
+    (``keeps_ledger``), and, once launched, the realm's decimals for a new token that is its currency."""
     for key in ("ledger", "indexer"):
         if args.get(key) is not None and not chain.is_principal(args[key]):
             raise Fail(f"{key} is a canister id, such as ryjl3-tyaaa-aaaaa-aaaba-cai")
-    old = Token["id", args["symbol"]]
+    old, realm = Token["id", args["symbol"]], Realm["1"]
+    decimals, counts = int(args.get("decimals", old.decimals if old else 8)), realm.accounting_currency_decimals
     if old:
-        keeps_ledger(old, args["ledger"], int(args.get("decimals", old.decimals)))
+        keeps_ledger(old, args["ledger"], decimals)
+    elif realm.status != "setup" and args["symbol"] == realm.accounting_currency and decimals != counts:
+        raise Conflict(f"{args['symbol']} is the realm's currency, which counts in {counts} decimals, not {decimals}")
 
 
 @op("treasury.manage", governed=realm_wide, returns="token", check=registering)
@@ -1410,8 +1413,8 @@ def activating(args):
 @op("treasury.manage", governed=realm_wide, returns="token", check=activating)
 def token_set_active(c, args):
     """Deactivate the token ``symbol`` (``active`` false), or activate it again. A deactivated token takes no new invoice,
-    payroll, scheduled transfer, penalty or contract. What is open or decided in it ends as before, and a transfer paid at
-    once moves its balance out. The accounting currency is not deactivated: set another one first. Returns ``token``."""
+    payroll, scheduled transfer, fine or restitution. What is open or decided in it ends as before, and a transfer paid
+    at once moves its balance out. The accounting currency is not deactivated: set another one first. Returns ``token``."""
     token = activating(args)
     token.active = args["active"]
     return {"token": token.id}
