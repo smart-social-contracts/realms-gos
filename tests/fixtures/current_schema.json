@@ -2805,6 +2805,11 @@
     "kind": "property",
     "type": "String"
    },
+   "owner": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "principal": {
     "has_default": false,
     "kind": "property",
@@ -6081,6 +6086,14 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "organizations_left": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "private_data": {
     "default": "",

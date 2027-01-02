@@ -101,7 +101,11 @@ def subaccount(invoice_id):
 
 
 def nat(reply):
-    return candid.number(reply)
+    """The natural number a ledger answers, a whole number of zero or more; ValueError for any other reply."""
+    values = candid.Reader(reply).args()
+    if len(values) != 1 or not is_block_index(values[0]):
+        raise ValueError(f"{reply[:60]} is no natural number")
+    return values[0]
 
 
 def balance_of(ledger, sub):
@@ -122,11 +126,12 @@ def by_hash(value):
     return {candid.idl_hash(k) if isinstance(k, str) else k: v for k, v in value.items()}
 
 
-def outcome(reply):
+def outcome(reply, dated=False):
     """How a ledger answered a payout: ``(status, ledger_tx)``. The ledger speaks the standard ICRC-1 result.
     ``completed``: ``Ok`` with the block index. ``failed``: ``Err``; only then did the ledger certainly not move the
     tokens. Anything else is ``unconfirmed``: the tokens may have left, so the books must not be reversed until
-    someone checks the ledger."""
+    someone checks the ledger. A transfer sent with a ``created_at_time`` (``dated``) that the ledger answers with
+    ``Duplicate`` is ``completed`` in the block it names."""
     try:
         (answer,) = candid.Reader(reply).args()
     except Exception:  # a hostile reply can also overflow or recurse; whatever goes wrong, the answer is unclear
@@ -138,6 +143,10 @@ def outcome(reply):
     if is_block_index(ok):
         return "completed", str(ok)
     if candid.idl_hash("Err") in fields:
+        err = by_hash(fields[candid.idl_hash("Err")])
+        if dated and candid.idl_hash("Duplicate") in err:
+            block = by_hash(err[candid.idl_hash("Duplicate")]).get(candid.idl_hash("duplicate_of"))
+            return ("completed", str(block)) if is_block_index(block) else ("unconfirmed", None)
         return "failed", None
     return "unconfirmed", None
 
@@ -451,7 +460,7 @@ def send(t):
     except Exception as e:  # noqa: BLE001  a reject, a timeout among them: nothing says the money did not leave
         reply, status, tx = str(e), "unconfirmed", None
     else:
-        status, tx = outcome(reply)
+        status, tx = outcome(reply, dated=True)
     t = find(Transfer, t.id)  # read again: the instance read before the call cannot see a reversal made meanwhile
     if t.status == "sending" or (t.status == "unconfirmed" and status != "unconfirmed"):
         if status == "failed":
@@ -997,10 +1006,11 @@ def invoice_refresh(c, args):
     """Check the ledger for payments of ``invoice``, or, when omitted, of one batch of pending or overdue invoices
     (``from``, ``count``, at most 20: one ledger call each, and one more to collect each payment found); ``next``
     continues it.
-    Returns ``checked``, ``paid`` and each invoice's status in ``invoices``."""
+    Returns ``checked``, ``paid`` and each invoice's status in ``invoices``. An invoice of a batch whose ledger does not
+    answer keeps its status, and ``unanswered`` says why; one named alone fails the call."""
     period()
     rows, nxt = ([find(Invoice, args["invoice"])], None) if args.get("invoice") else open_invoices(args)
-    statuses = {}
+    statuses, unanswered = {}, {}
     for inv in rows:
         # a row read before an earlier invoice's ledger call belongs to that message: read it again
         try:
@@ -1008,9 +1018,12 @@ def invoice_refresh(c, args):
         except Fail:
             raise
         except Exception as e:  # noqa: BLE001  a ledger that does not answer: a trap would leave a task running for ever
-            raise Unavailable(f"the ledger did not answer for {inv.id}: {str(e)[:200]}")
+            why = f"the ledger did not answer for {inv.id}: {str(e)[:200]}"
+            if args.get("invoice"):
+                raise Unavailable(why)
+            statuses[inv.id], unanswered[inv.id] = find(Invoice, inv.id).status, why
     return {"checked": len(rows), "paid": sum(s == "paid" for s in statuses.values()), "invoices": statuses,
-            "next": nxt}
+            "next": nxt, **({"unanswered": unanswered} if unanswered else {})}
 
 
 KINDS_MOST = 32  # kinds of invoice a call names: each row of a page is matched against all of them
@@ -1404,7 +1417,7 @@ def unsettled_in(p):
     be reverted (pending) or unclear (unconfirmed): each can end with a reversal or a cancellation, which books in the
     period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
     return [t.id for status in ("scheduled", "sending", "pending", "unconfirmed")
-            for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
+            for t in each(Transfer, "status", status) if next((e.period for e in t.ledger_entries), None) == p]
 
 
 @op("org.manage_budget", governed=realm_wide)

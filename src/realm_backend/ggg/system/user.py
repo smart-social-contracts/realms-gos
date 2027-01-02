@@ -1,6 +1,6 @@
 from ic_python_db import ManyToMany, String
 
-from core.db import Row
+from core.db import Json, Row
 
 
 class User(Row):
@@ -12,6 +12,7 @@ class User(Row):
     language = String(default="")  # a BCP 47 tag, for notices to the user
     home_zone = String(default="")  # the id of a Zone the realm defined (api.assets.zone_define)
     private_data = String(default="")  # vetKeys ciphertext
+    organizations_left = Json([])  # row numbers of those they left and are not back in (api.orgs.organization_leave)
     profiles = ManyToMany(["UserProfile"], "users")
     permissions = ManyToMany(["Permission"], "users")
 

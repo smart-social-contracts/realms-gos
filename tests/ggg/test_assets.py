@@ -194,6 +194,9 @@ def test_zones_are_chosen_by_their_user():
     assert [z["id"] for z in ok("land_map", "alice")["zones"]] == ["871f1d48bffffff"]
     ok("zone_clear", "alice", zone="871f1d48bffffff")
     assert Zone["871f1d48bffffff"] is None and ok("land_map", "alice")["zones"] == []
+    ok("zone_set", "alice", zone="871f1d489ffffff")
+    ok("zone_define", "ctl", zone="harbour", name="Harbour", kind="district")
+    assert [z["id"] for z in ok("realm_export", "ctl", entity="Zone")["rows"]] == ["harbour"]
 
 
 def test_the_realm_defines_zones_that_members_can_name_as_home():

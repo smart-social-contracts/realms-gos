@@ -26,15 +26,16 @@ class NotTheRelease(ValueError):
     pass
 
 
-def signed_by(checksums: Path, signature: Path, fingerprint: str, gpg: str = "gpg") -> None:
-    """A good signature of ``checksums`` by the key with ``fingerprint`` (its primary key or the signing subkey)."""
+def signed_by(checksums: Path, signature: Path, fingerprint: str, gpg: str = "gpg", home: Path | None = None) -> None:
+    """A good signature of ``checksums`` by the key with ``fingerprint`` (its primary key or the signing subkey), in the
+    keyring of the user or in ``home``."""
     want = fingerprint.replace(" ", "").upper()
     if not re.fullmatch(r"[0-9A-F]{40}", want):
         raise NotTheRelease(f"{fingerprint!r} is not a key fingerprint")
     if not signature.is_file():
         raise NotTheRelease(f"no signature {signature} beside {checksums}")
-    proc = subprocess.run([gpg, "--batch", "--no-tty", "--status-fd", "1", "--verify", str(signature), str(checksums)],
-                          capture_output=True, text=True, check=False)
+    proc = subprocess.run([gpg, *(["--homedir", str(home)] if home else []), "--batch", "--no-tty", "--status-fd", "1",
+                           "--verify", str(signature), str(checksums)], capture_output=True, text=True, check=False)
     status = [line.split() for line in proc.stdout.splitlines() if line.startswith("[GNUPG:] ")]
     good = any(fields[1] == "GOODSIG" for fields in status)
     valid = [fields for fields in status if fields[1] == "VALIDSIG"]

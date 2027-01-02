@@ -78,6 +78,9 @@ UNEXPORTED = {"UserProfile": ("users",), "Permission": ("users",), "Judge": ("ca
 # event records (core.op ``secret``), here the cell of zone_set. Exactly these, and the row itself keeps them.
 EXPORT_LEAVES_OUT = {"zone_set": (".args.zone", ".result.zone")}
 STORED_EVENT = "import json\nfrom ggg import Event\ne = Event['%s']\nprint(json.dumps({'args': e.args, 'result': e.result}))"
+# This release's export leaves out a member's home zone, whose id is its cell: the rows are read in the realm instead.
+STORED_ZONES = ("import json\nfrom ggg import Zone\n"
+                "print(json.dumps([{'id': z.id, 'name': z.name, 'kind': z.kind, 'user': z.user} for z in Zone.load_some(1, 100)]))")
 # What members read, as lists: several go through the index lists ic-python-db 0.12 saved, which db_convert_indexes
 # converts after the upgrade. Each must list what it listed before, as it did.
 LISTS = (("proposal_list", "alice", {"status": "voting"}), ("user_list", "ctl", {}), ("department_list", "alice", {}),
@@ -197,6 +200,9 @@ def test_a_realm_of_an_earlier_build_upgraded_before_keeps_every_row(wasm_of, pe
     for (op, who, args), reply in zip(LISTS, listed):
         changed = lost(reply, ok(realm, op, people[who], query=True, **args), same=same_in_ggg_json)
         assert not changed, (op, changed)
+    homes = before.pop("Zone")
+    assert homes and after["Zone"] == [], after["Zone"]
+    assert json.loads(realm.shell(STORED_ZONES)) == [{k: z[k] for k in ("id", "name", "kind", "user")} for z in homes]
     for entity, rows in before.items():
         assert len(after[entity]) >= len(rows), f"{entity}: {len(rows)} rows before, {len(after[entity])} after"
         skipped = CONVERTED.get(entity, ()) + UNEXPORTED.get(entity, ())

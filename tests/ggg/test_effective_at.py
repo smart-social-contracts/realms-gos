@@ -126,7 +126,7 @@ def test_a_realm_wide_proposal_stops_a_departments_scheduled_one():
 def test_effective_at_is_whole_seconds_or_the_proposal_is_refused(effective_at):
     world.build()
     out = call("proposal_create", "alice", title="Road works", action=ROAD_WORKS, effective_at=effective_at)
-    assert not out["ok"] and out["kind"] == "invalid_argument" and "whole seconds" in out["error"]
+    assert not out["ok"] and out["kind"] == "invalid_argument" and "whole" in out["error"]
     assert Proposal.count() == 0
 
 

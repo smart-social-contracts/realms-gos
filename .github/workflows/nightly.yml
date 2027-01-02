@@ -359,6 +359,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  frame:
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Check a sandboxed extension's frame in Chromium and Firefox
+        working-directory: src/realm_frontend
+        run: |
+          npx playwright install --with-deps chromium firefox
+          npx playwright test -c tests/frame/playwright.config.ts
+
   pins:
     if: ${{ !inputs.called && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
@@ -383,7 +400,7 @@ jobs:
         run: scripts/red_issue.sh
 
   issue:
-    needs: [pr, browser, gaas, onboarding, marketplace]
+    needs: [pr, browser, gaas, onboarding, marketplace, frame]
     if: ${{ !cancelled() && !inputs.called && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:

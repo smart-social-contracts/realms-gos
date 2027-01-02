@@ -166,6 +166,7 @@ def test_the_realm_keeps_the_last_runs_of_a_function():
     for _ in range(codex.RUNS_KEPT + 5):
         later(3600)
         fire_schedules()
+    assert len(ok("task_logs", "ctl", task=NAME, count=-1)["runs"]) == 1
     names = [r["name"] for r in ok("task_logs", "ctl", task=NAME, count=2)["runs"]]
     assert names == [f"{NAME}#{codex.RUNS_KEPT + 6}", f"{NAME}#{codex.RUNS_KEPT + 5}"]
     assert TaskExecution.count() == codex.RUNS_KEPT

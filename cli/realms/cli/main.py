@@ -461,7 +461,8 @@ def new(
         help=(
             "gaas: enqueue via the GaaS registry/installer (needs --gaas-config). "
             "standalone: mint realm_backend + realm_frontend from a GitHub "
-            "release; not registered with any GaaS."
+            "release whose checksums the release key signed (needs gpg); not "
+            "registered with any GaaS."
         ),
     ),
 ) -> None:

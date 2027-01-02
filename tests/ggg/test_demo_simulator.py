@@ -84,9 +84,9 @@ def test_a_batch_adds_keyless_members_with_valid_principals_until_the_quarter_is
 
 def test_a_target_above_the_capacity_and_the_batch_size_are_kept():
     installed()
-    sim("update_config", batch_size=7, target=30, interval_seconds=2)
+    sim("update_config", batch_size=7, target=30, interval_seconds=6)
     status = sim("get_status")
-    assert (status["batch_size"], status["target"], status["interval_seconds"], status["running"]) == (7, 30, 2, False)
+    assert (status["batch_size"], status["target"], status["interval_seconds"], status["running"]) == (7, 30, 6, False)
     before = members()
     assert sim("run_once")["added"] == 7 and members() == before + 7
 

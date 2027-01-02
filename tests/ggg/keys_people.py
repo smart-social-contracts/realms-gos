@@ -70,8 +70,8 @@ def build():
         "invite_create": ("dana", "office:Civil Registry", dict(profile="reader", code="NEW-1"),
                           lambda: Invite[digest("NEW-1")] is not None),
         "representative_add": ("dr-ana", "orgs:clinic-b",
-                               dict(organization="clinic-b", position="clinic-b.nurse", user="bob", title="Nurse"),
-                               lambda: any(a.user == "bob" and a.position.id == "clinic-b.nurse"
+                               dict(organization="clinic-b", position="nurse", user="bob", title="Nurse"),
+                               lambda: any(a.user == "bob" and a.position.id == "clinic-b:nurse"
                                            for a in rows(Appointment))),
         "organization_edit": ("dr-ana", "orgs:clinic-b", dict(organization="clinic-b", admins=["dr-ana", "bob"]),
                               lambda: Organization["clinic-b"].admins == ["dr-ana", "bob"]),

@@ -436,7 +436,6 @@
   },
   "identities": {
     "page_title": "My Identities",
-    "page_subtitle": "Identity Management",
     "meta_description": "Manage your digital identities",
     "public_data": "Public Data",
     "public_data_help": "This information is visible to all community members.",

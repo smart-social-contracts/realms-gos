@@ -65,6 +65,8 @@ def test_configure_follows_the_quarter_lifecycle():
     ok("quarter_configure", "ctl", quarter="north", status="active")
     assert "threshold" in call("quarter_configure", "ctl", rule={"threshold": ONE})["error"]
     rule = ok("quarter_configure", "ctl", rule={"absent": "no"}, capacity=500)["rule"]
+    for wrong in (-5, 2.5):
+        assert "capacity" in call("quarter_configure", "ctl", capacity=wrong)["error"]
     assert rule["absent"] == "no" and quarters.scale()["capacity"] == 500
     ok("quarter_deregister", "ctl", quarter="north")
     assert Quarter["north"] is None

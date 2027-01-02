@@ -8,13 +8,14 @@ encrypted document.
 No permission covers these operations: who may call one depends on the filing (its filer's side, the department it is
 with, whoever routes filings), so each is ``public`` to the permission check and refuses anyone else itself."""
 from core import auth, chain, poa
-from core.db import Conflict, Fail, Forbidden, find, next_id, page_by, sized, view
+from core.db import Conflict, Fail, Forbidden, each, find, indexed_ids, next_id, page_by, sized, view
 from ggg import Department, FilingMessage, License, Request
 from api.entitlements import acts_for, answers_for, holds
 from core.op import op
 
 # The rows a filing can be, by the kind its Ref names. GGG names an application an Entitlement.
 KINDS = {"Request": Request, "License": License, "Entitlement": License}
+MESSAGES_MAX = 500  # the messages a filer writes on a filing, each a row of the realm
 
 
 def filing_of(ref):
@@ -132,7 +133,8 @@ def refuse_side(c, sender):
 def filing_message(c, args):
     """Write a message on ``filing``, by its filer or a member of the department it is with: ``body`` refers to an
     encrypted document whenever it carries personal data, and ``reply_by`` (a date) asks the filer for something by
-    that day, such as a missing document. Returns ``message``."""
+    that day, such as a missing document. The filer writes at most MESSAGES_MAX on a filing. Returns
+    ``message``."""
     row = filing_of(args["filing"])
     sender = side(row, c.user, writing=True)
     if sender is None:
@@ -143,6 +145,10 @@ def filing_message(c, args):
     reply_by = int(args.get("reply_by") or 0)
     if reply_by and not sender.startswith("Department:"):
         raise Fail("only the department asks the filer to reply by a date")
+    if (not sender.startswith("Department:")
+            and len(indexed_ids(FilingMessage, "filing", ref_of(row), 1, MESSAGES_MAX)) == MESSAGES_MAX
+            and sum(not m.sender.startswith("Department:") for m in each(FilingMessage, "filing", ref_of(row))) >= MESSAGES_MAX):
+        raise Conflict(f"you wrote {MESSAGES_MAX} messages on {ref_of(row)} already, the most a filer writes on one")
     m = FilingMessage(id=next_id(FilingMessage, "MSG"), filing=ref_of(row), sender=sender, author=c.user,
                       body=args["body"], reply_by=reply_by, at=chain.now())
     return {"message": m.id}

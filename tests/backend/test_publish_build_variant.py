@@ -1,6 +1,7 @@
 """Publish pipeline must label test-variant realm builds distinctly."""
 
 import argparse
+import hashlib
 import importlib.util
 import sys
 from pathlib import Path
@@ -67,6 +68,21 @@ def test_build_variant_label_round_trips(publish_build):
         parsed_base, parsed_variant = publish_build.parse_build_variant_label(labeled)
         assert parsed_base == base
         assert parsed_variant == variant
+
+
+def test_the_assets_wasm_is_the_pinned_one_downloaded_or_cached(publish_build, monkeypatch, tmp_path):
+    release, cache = tmp_path / "release", tmp_path / "cache" / "assetstorage.wasm.gz"
+    release.write_bytes(b"wasm")
+    monkeypatch.setattr(publish_build, "_CERTIFIED_ASSETS_WASM_URL", release.as_uri())
+    monkeypatch.setattr(publish_build, "_CERTIFIED_ASSETS_WASM_CACHE", cache)
+    with pytest.raises(SystemExit, match="not the pinned"):
+        publish_build._find_assets_wasm()
+    assert not cache.exists()
+    monkeypatch.setattr(publish_build, "_CERTIFIED_ASSETS_WASM_SHA256", hashlib.sha256(b"wasm").hexdigest())
+    assert publish_build._find_assets_wasm() == str(cache) and cache.read_bytes() == b"wasm"
+    cache.write_bytes(b"another")
+    with pytest.raises(SystemExit, match="not the pinned"):
+        publish_build._find_assets_wasm()
 
 
 @pytest.mark.parametrize("environment", ["staging", "production"])

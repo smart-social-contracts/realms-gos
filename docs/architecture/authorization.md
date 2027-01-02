@@ -191,7 +191,7 @@ cell.
 | one of the grant's parties | `delegation_activity`: its delegate needs `self.join` alone |
 | the envelope's holder, or the scope's key manager | `crypto_envelope` (with `self.join` alone), `crypto_access` |
 | the filer, or the department the filing is with | `request_get`, `filing_route`, `filing_message`, `filing_messages`; `filing_assign`: a member of that department takes it, and only its head gives it to another |
-| one of the organization's admins | `organization_edit`, `representative_add`, `representative_remove` |
+| one of the organization's admins | `organization_edit`, `representative_add`, `representative_remove`; `organization_leave`: also one of its representatives |
 | staff of the mandate's executor department | `contract_create` under a mandate |
 | staff of the document's department | `document_list`, `document_store`, `document_share`, `document_publish`, `document_revoke`, `document_delete` |
 | a party | `dispute_get`, `evidence_submit`, `appeal_file`; `dispute_withdraw`: the claimant |

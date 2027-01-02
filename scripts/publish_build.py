@@ -27,7 +27,6 @@ import os
 import shutil
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 # Patched certified-assets WASM used by all Realms frontend canisters.
@@ -36,7 +35,8 @@ _CERTIFIED_ASSETS_WASM_URL = (
     "https://github.com/smart-social-contracts/certified-assets"
     "/releases/download/v0.3.0/assetstorage.wasm.gz"
 )
-_CERTIFIED_ASSETS_WASM_CACHE = Path("/tmp/realms-assetstorage.wasm.gz")
+_CERTIFIED_ASSETS_WASM_SHA256 = "330e10d6e268d7031ce2573563d9308529759d94584c4768f9cf86938e00ccf4"
+_CERTIFIED_ASSETS_WASM_CACHE = Path.home() / ".cache/realms/certified-assets/v0.3.0/assetstorage.wasm.gz"
 
 from realms.cli.casals_versions import git_short_sha, main_build_version  # noqa: E402
 from realms.cli.commands.files import file_registry_id_for  # noqa: E402
@@ -230,17 +230,16 @@ def _build_frontend(
 
 
 def _find_assets_wasm() -> str:
-    # The patched certified-assets release used by all Realms frontend canisters.
-    # Cached in /tmp so repeated publishes skip the download.
-    if not _CERTIFIED_ASSETS_WASM_CACHE.exists():
-        print(f"  downloading assetstorage.wasm.gz from {_CERTIFIED_ASSETS_WASM_URL}")
-        urllib.request.urlretrieve(
-            _CERTIFIED_ASSETS_WASM_URL, _CERTIFIED_ASSETS_WASM_CACHE
-        )
-        print(f"  saved to {_CERTIFIED_ASSETS_WASM_CACHE}")
-    else:
-        print(f"  using cached assetstorage.wasm.gz at {_CERTIFIED_ASSETS_WASM_CACHE}")
-    return str(_CERTIFIED_ASSETS_WASM_CACHE)
+    """The patched certified-assets release used by all Realms frontend canisters, downloaded or cached, once it is the
+    file whose sha256 is pinned above."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    from basilisk_template import _ensure, _sha256
+
+    def check(path):
+        if _sha256(path) != _CERTIFIED_ASSETS_WASM_SHA256:
+            sys.exit(f"{path} is not the pinned assetstorage.wasm.gz: refusing to publish it (delete it to download it again)")
+
+    return _ensure(_CERTIFIED_ASSETS_WASM_CACHE, _CERTIFIED_ASSETS_WASM_URL, check, "assets wasm")
 
 
 def _resolve_version(from_main: bool, explicit: str | None, root: Path) -> str:

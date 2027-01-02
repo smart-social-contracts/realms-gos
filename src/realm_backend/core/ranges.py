@@ -1,5 +1,5 @@
-"""Range enforcement: a number outside the bounds GGG gives it is refused with InvalidArgument, before anything is
-written. The bounds are ggg_ranges.RANGES, generated from ggg.did by scripts/ggg_candid.py.
+"""Range enforcement: a number outside the bounds GGG gives it, or not a whole one where GGG gives whole numbers, is
+refused with InvalidArgument, before anything is written. The bounds are ggg_ranges.RANGES, generated from ggg.did by scripts/ggg_candid.py.
 
 A GGG Date argument (``"date"`` there) is taken as GGG writes it, ``YYYY-MM-DD``, or as the seconds the operations keep
 it in; ``dated`` turns the first into the second before anything else reads the call, and a text that is not a real
@@ -18,6 +18,7 @@ OWN = {
     "codex_task_schedule": {"every": (0, SECONDS_MAX)},
     "invoice_due_list": {"due_before": (0, SECONDS_MAX)},
     "invoice_surcharge": {"amount": (0, 2**128 - 1), "due_at": "date"},
+    "quarter_configure": {"capacity": (0, 2**63 - 1)},
 }
 # The dates a row keeps as GGG writes them, YYYY-MM-DD: checked, not turned into seconds.
 TEXT_DATES = frozenset(("date_of_birth",))
@@ -39,7 +40,8 @@ def check(op, args):
 def within(path, bound, value):
     """``value`` against its ``bound``: ``(min, max)`` for a number, a dict of the bounds of a record's fields, or
     ``[element]`` for a list. Where Realms GOS keeps a list of records as a map (ggg_api.KEYED), the map's values are the
-    elements. A value that is not the shape a bound expects is left to the operation, which refuses it."""
+    elements; of a list of names with a number each (ggg_api.MAPS), the numbers. A value that is not the shape a bound
+    expects is left to the operation, which refuses it."""
     if bound == "date":
         if isinstance(value, str) and value and not value.lstrip("-").isdigit():  # "" is no date, as null is
             day(path, value)
@@ -49,11 +51,15 @@ def within(path, bound, value):
         number = numeral(value)
         if number is not None and not bound[0] <= number <= bound[1]:
             raise Fail(f"{path} is {value}: it must be between {bound[0]} and {bound[1]}")
+        if isinstance(value, bool) or number is not None and number % 1:
+            raise Fail(f"{path} is a whole number, not {value}")
     elif isinstance(bound, dict):
         if isinstance(value, dict):
             for name, inner in bound.items():
                 if value.get(name) is not None:
                     within(f"{path}.{name}", inner, value[name])
+        elif len(bound) == 1:
+            within(path, *bound.values(), value)
     elif isinstance(value, (list, dict)):
         for key, item in (enumerate(value) if isinstance(value, list) else value.items()):
             within(f"{path}[{key}]", bound[0], item)

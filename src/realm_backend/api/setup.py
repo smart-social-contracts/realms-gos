@@ -548,12 +548,9 @@ def ledger_number(ledger, method):
     from api import treasury
 
     try:
-        number = treasury.nat((yield from chain.call(ledger, method)))
+        return treasury.nat((yield from chain.call(ledger, method)))
     except Exception as e:  # noqa: BLE001  any failure of the ledger's answer is the same refusal
         raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency: {e}")
-    if number is None:
-        raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency")
-    return number
 
 
 def register_currency(fee):
@@ -953,7 +950,8 @@ def realm_export(c, args):
     (requests.exported), a sealed bid without its encrypted reference until its tender closes, as tender_get
     shows it, a membership without the reason its status was set for to whoever does not hold user.view, and an
     invite by its handle in place of its id, the digest of its code (core.invites.handle), as are the invites a census
-    record's letter and a join mail name."""
+    record's letter and a join mail name. A person's date of birth and home cell are never exported: a ``Human`` has them
+    empty, and a ``Zone`` that is a member's home is left out."""
     cls = getattr(ggg, args["entity"], None)
     if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
@@ -994,6 +992,10 @@ def realm_export(c, args):
         out = [invite_by_handle(args["entity"], row, shown) for row, shown in zip(rows, out)]
     if args["entity"] == "Member" and not {"all", "user.view"} & auth.permissions(c.user):
         out = [{**shown, "status_reason": ""} for shown in out]  # personal data member_standing gives to user.view
+    if args["entity"] == "Human":
+        out = [{**shown, "date_of_birth": "", "h3_index": ""} for shown in out]
+    if args["entity"] == "Zone":
+        out = [shown for zone, shown in zip(rows, out) if zone.defined or not zone.user]
     return {"entity": args["entity"], "rows": out, "next": nxt}
 
 

@@ -52,11 +52,11 @@ def registry(**answers):
         return f'(variant {{ {h("Ok")} = {6 + len(made)} : nat64 }})'
 
     def answer(arg):
-        request = candid.number(arg)
+        request = candid.Reader(arg).args()[0]
         return answers.get(str(request), result(request, status="Open"))
 
     # the requester is whoever calls, as the registry records its caller
-    return peer(REGISTRY, create_request=create, request_info=lambda arg: info(candid.number(arg), fake_chain.SELF),
+    return peer(REGISTRY, create_request=create, request_info=lambda arg: info(candid.Reader(arg).args()[0], fake_chain.SELF),
                 result=answer)
 
 

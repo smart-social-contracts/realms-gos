@@ -18,6 +18,7 @@ ORG_MOVES = {"active": {"suspended", "dissolved"}, "suspended": {"active", "diss
 CHOSEN_BY = "policies_chosen_by"
 DEFAULT_POLICY = {"m": 1, "n": 1, "quorum": 0, "veto": []}
 SEAT_FIELDS = ("title", "salary", "salary_period")
+LEFT_KEPT = 200
 
 
 def body(position):
@@ -644,20 +645,65 @@ def admin_list(admins):
     return admins
 
 
+def refuse_who_left(org, users):
+    """Refuse to list or seat any of ``users`` who left ``org`` until they say themselves that they are back."""
+    for user in users:
+        row = User["id", user]
+        if row and str(org._id) in row.organizations_left:
+            raise Conflict(f"{user} left {org.id}: only they come back, by organization_leave with back true")
+
+
+@op("self.join", returns="organization")
+def organization_leave(c, args):
+    """Leave ``organization``: you are no longer one of its admins, the last one included, and your seats in it end, with
+    those of the agents you supervise there. Its admins cannot list or seat you again until you call this with ``back``
+    true. The realm keeps the last LEFT_KEPT organizations you left. Returns ``organization``."""
+    org, me = find(Organization, args["organization"]), User["id", c.user]
+    if args.get("back"):
+        if me:
+            me.organizations_left = [o for o in me.organizations_left if o != str(org._id)]
+        return {"organization": org.id}
+    admins, active = auth.admins_of(org), [a for pos in org.positions for a in seated(pos)]
+    if c.user not in admins and all(a.user != c.user for a in active):
+        raise Forbidden(f"you are no admin or representative of {org.id}")
+    for a in active:
+        if c.user in (a.user, a.supervisor):
+            a.status, a.ended_at = "ended", chain.now()
+    org.admins = [a for a in admins if a != c.user]
+    if me:
+        left = str(org._id)
+        me.organizations_left = ([o for o in me.organizations_left if o != left] + [left])[-LEFT_KEPT:]
+    return {"organization": org.id}
+
+
 @op("organization.edit", returns="organization", summary=changing_admins, title="Change an organisation's admins")
 def organization_edit(c, args):
     """As an admin of active ``organization``, change its ``description``, its ``kind`` or replace its ``admins`` (at
     least one); a field you leave out stays."""
     org = admin_of(c, args)
     admins = admin_list(args["admins"]) if "admins" in args else org.admins
+    refuse_who_left(org, [a for a in admins if a not in auth.admins_of(org)])
     org.kind = kind_of(args, org.kind)
     org.description, org.admins = args.get("description", org.description), admins
     return {"organization": org.id}
 
 
+def seat_of(org, name):
+    """``org``'s seat ``name`` and its id, which a new one starts with the organization's: it takes no id that a
+    department's seat may need."""
+    pos = Position["id", name]
+    if (pos is None or ref(pos.organization) != ref(org)) and not str(name).startswith(f"{org.id}:"):
+        name = f"{org.id}:{name}"
+        pos = Position["id", name]
+    if pos is not None and ref(pos.organization) != ref(org):
+        raise Fail(f"{name} is not a seat of {org.id}")
+    return pos, name
+
+
 def seating(user, args, grant):
     """Who will act for the organisation, and in which seat."""
-    org, pos = administered(user, args), Position["id", args["position"]]
+    org = administered(user, args)
+    pos, _ = seat_of(org, args["position"])
     seat = quoted(pos.title or pos.id) if pos else f"a new seat {quoted(args.get('title') or args['position'])}"
     person = principal(args["user"])
     agent = f", as an agent supervised by {principal(args.get('supervisor'))}" if args.get("agent") else ""
@@ -668,14 +714,14 @@ def seating(user, args, grant):
 @op("organization.edit", returns="appointment", summary=seating, title="Seat someone to act for an organisation")
 def representative_add(c, args):
     """As an admin of ``organization``, seat ``user`` in its seat ``position``, created if new with ``title``,
-    ``profile`` and ``headcount`` (default 1); ``agent`` true needs a ``supervisor`` holding a non-agent seat there.
-    Returns ``appointment``."""
-    org, pos = admin_of(c, args), Position["id", args["position"]]
-    if pos is not None and ref(pos.organization) != ref(org):
-        raise Fail(f"{pos.id} is not a seat of {org.id}")
+    ``profile`` and ``headcount`` (default 1), under the id ``<organization>:<position>``; ``agent`` true needs a
+    ``supervisor`` holding a non-agent seat there. Returns ``appointment``."""
+    org = admin_of(c, args)
+    pos, seat = seat_of(org, args["position"])
+    refuse_who_left(org, [args["user"]])
     if pos is None:
         supervised(org, args.get("agent"), args.get("supervisor", ""))
-        pos = Position(id=args["position"], organization=org, profile=profile_of(c, args),
+        pos = Position(id=seat, organization=org, profile=profile_of(c, args),
                        title=args.get("title", ""), headcount=max(1, int(args.get("headcount", 1))))
     return fill(pos, args["user"], "substantive", args.get("agent", False), args.get("supervisor", ""))
 

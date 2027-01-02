@@ -26,10 +26,9 @@
 	const path: string = `/errors/${index}`;
 	const description: string = `${index} - Smart Social Contracts`;
 	const title: string = `Realms - ${index} page`;
-	const subtitle: string = `${index} page`;
 </script>
 
-<MetaTag {path} {description} {title} {subtitle} />
+<MetaTag {path} {description} {title} />
 
 {#if index === 500}
 	<ServerError

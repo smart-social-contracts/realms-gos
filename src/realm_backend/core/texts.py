@@ -34,6 +34,7 @@ LIMITS = {
     "dependant_register": {"ref": SHORT},
     "payment_account_add": {"address": SHORT, "label": SHORT, "network": SHORT, "symbol": SHORT},
     "zone_set": {"name": SHORT, "kind": SHORT},
+    "crypto_grant": {"scope": SHORT},
     "delegation_grant": {"label": SHORT, "description": NOTE},
     "delegation_request": {"label": SHORT, "description": NOTE},  # an AI connection's own label is about 230
     "profile_update": {"nickname": NICKNAME},

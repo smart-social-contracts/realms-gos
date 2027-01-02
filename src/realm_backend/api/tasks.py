@@ -525,7 +525,7 @@ def task_logs(c, args):
     of its last step, is the task's creator's and a controller's to read, without what no log shows of a step's call;
     to anyone else it is ""."""
     task = find(Task, args["task"])
-    top, count = int(args.get("from") or 0), min(int(args.get("count") or 10), PAGE_MAX)
+    top, count = int(args.get("from") or 0), max(1, min(int(args.get("count") or 10), PAGE_MAX))
     ids = [i for i in reversed(children(task, "executions")) if not top or i <= top]
     # A run's result is the reply to the task's creator, who ran its steps: theirs and a controller's to read
     hidden = unlogged(task) if c.user == creator(task) or chain.is_controller(c.user) else None

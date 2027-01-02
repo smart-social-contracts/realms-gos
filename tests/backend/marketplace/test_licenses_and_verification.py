@@ -6,6 +6,7 @@ from marketplace_backend.api import config as cfg_api
 from marketplace_backend.api import extensions as ext_api
 from marketplace_backend.api import licenses as lic_api
 from marketplace_backend.api import verification as ver_api
+from marketplace_backend.core import models
 
 from .conftest import grant_license
 
@@ -118,6 +119,23 @@ def test_record_license_payment_works_for_billing_principal(as_caller):
     assert chk["success"] is True
     assert chk["license"]["last_payment_amount_usd_cents"] == 2000
     assert chk["license"]["last_payment_id"] == "cs_xyz"
+
+
+def test_a_payment_is_applied_once_and_a_repeated_message_is_answered_as_done(as_caller):
+    as_caller("admin", controller=True)
+
+    def paid(session):
+        r = lic_api.record_license_payment(principal="dev-1", stripe_session_id=session, duration_seconds=86400)
+        assert r["success"] is True
+        return r["action"], r["license"]["expires_at"]
+
+    created, first = paid("cs_1")
+    models.by_alias(models.DeveloperLicenseEntity, "dev-1").applied_payment_ids = ""  # a row of the release before
+    assert (created, paid("cs_1")) == ("created", ("already_applied", first))
+    extended, second = paid("cs_2")
+    assert extended == "extended" and second > first
+    assert paid("cs_1") == paid("cs_2") == ("already_applied", second)
+    assert paid("")[0] == paid("")[0] == "extended"  # a payment without an id is not recognised
 
 
 def test_grant_manual_license_controller_only(as_caller):

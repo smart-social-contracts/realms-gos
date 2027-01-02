@@ -55,6 +55,17 @@ def test_the_build_job_installs_pip_build_and_twine_at_fixed_versions():
     assert not any("--upgrade" in line for line in installs), installs
 
 
+def test_the_build_job_takes_the_bundler_at_a_commit():
+    script = "\n".join(job("build"))
+    assert re.search(r"git clone --quiet \S+/Casals (\S+)\n +git -C \1 checkout --quiet [0-9a-f]{40}\n", script)
+    assert script.count("git clone") == 1
+
+
+def test_the_live_site_smoke_test_keeps_no_token():
+    live = (RELEASE.parent / "live.yml").read_text()
+    assert "persist-credentials: false" in live[live.index("\n  smoke:"):live.index("\n  install:")]
+
+
 def test_the_release_job_builds_nothing():
     assert not re.search(r"\b(pip|npm|npx|python3? -m)\b", "\n".join(job("release")))
 

@@ -5,7 +5,8 @@ from core import auth
 from core.ratio import PERCENT
 import fake_chain
 import world
-from ggg import Appointment, Authority, Department, Document, Organization, Position, Proposal, Realm
+from ggg import (Appointment, Authority, Department, Document, License, Organization, Position, Proposal, Realm,
+                 User)
 from kit import call, denied, later, ok
 
 DAY = 86400
@@ -85,6 +86,26 @@ def test_I_ORG_2_headcount():
     ok("position_edit", "ctl", position="civil-registry.clerk", headcount=2)
     ok("appoint", "ctl", position="civil-registry.clerk", user="alice")
     assert "already holds" in denied("appoint_acting", "ctl", position="civil-registry.clerk", user="alice")
+
+
+def test_an_organizations_seats_take_no_id_a_department_needs():
+    world.build()
+    org_admin("dr-ana")
+    seat = dict(organization="clinic-b", headcount=2)
+    for name in ("finance.auditor", "civil-registry.clerk"):  # one a department may want, and one it has
+        a = ok("representative_add", "dr-ana", position=name, user="alice", **seat)["appointment"]
+        b = ok("representative_add", "dr-ana", position=f"clinic-b:{name}", user="bob", **seat)["appointment"]
+        assert Appointment[a].position.id == Appointment[b].position.id == f"clinic-b:{name}"
+    ok("position_create", "ctl", department="Finance", position="finance.auditor")
+    assert Position["finance.auditor"].department.id == "Finance"
+    a = ok("representative_add", "dr-ana", position="clinic-b:board", user="alice", **seat)["appointment"]  # its full id
+    assert Appointment[a].position.id == "clinic-b:board"
+    ok("position_create", "ctl", department="Finance", position="clinic-b:treasurer")
+    for name in ("treasurer", "clinic-b:treasurer"):
+        assert "is not a seat of clinic-b" in call("representative_add", "dr-ana", position=name, user="bob", **seat)["error"]
+    assert seats("clinic-b:treasurer") == []
+    call("representative_add", "dr-ana", position="clinic-b.physician", user="bob", **seat)
+    assert Position["clinic-b:clinic-b.physician"] is None  # a seat made under another id keeps it
 
 
 def test_I_ORG_3_agents_have_a_seated_human_supervisor():
@@ -439,3 +460,33 @@ def test_a_department_stored_with_a_colon_in_its_name_keeps_its_key_scopes_as_be
     world.seat("parks.keeper", "carla", Department["Parks"], "document.manage")
     assert "carla" in crypto.managers("dept:Parks:North:doc:DOC-1")
     assert "carla" in crypto.managers("dept:Parks")
+
+
+def test_whoever_an_organization_lists_leaves_it_and_only_they_come_back():
+    d = world.build()
+    org_admin("dr-ana")
+    world.seat("finance.licences", "carla", d["Finance"], "license.revoke")
+    License(id="E-1", kind="building", holder="Organization:clinic-b", status="active", issued_by=d["Finance"])
+    suspend = dict(entitlement="E-1", reason="unsafe site")
+    assert "no admin or representative" in denied("organization_leave", "carla", organization="clinic-b")
+    ok("representative_add", "dr-ana", organization="clinic-b", position="board", user="carla")
+    ok("representative_add", "dr-ana", organization="clinic-b", position="bot", user="board-bot", agent=True,
+       supervisor="carla")
+    ok("organization_edit", "dr-ana", organization="clinic-b", admins=["carla"])  # its last admin too
+    assert "party" in denied("entitlement_suspend", "carla", **suspend)
+    ok("organization_leave", "carla", organization="clinic-b")
+    assert Organization["clinic-b"].admins == [] and seats("clinic-b:board") == seats("clinic-b:bot") == []
+    assert User["carla"].organizations_left == [str(Organization["clinic-b"]._id)]
+    ok("entitlement_suspend", "carla", **suspend)
+    Organization["clinic-b"].admins = ["dr-ana"]
+    again = [("organization_edit", dict(admins=["dr-ana", "carla"])),
+             ("representative_add", dict(position="board", user="carla")),
+             ("representative_add", dict(position="other", user="carla"))]
+    for name, args in again:
+        assert "only they come back" in denied(name, "dr-ana", organization="clinic-b", **args)
+    assert Position["clinic-b:other"] is None
+    ok("organization_leave", "carla", organization="clinic-b", back=True)
+    assert User["carla"].organizations_left == []
+    for name, args in again:
+        ok(name, "dr-ana", organization="clinic-b", **args)
+    ok("organization_edit", "dr-ana", organization="clinic-b", admins=["dr-ana", "dana"])

@@ -145,6 +145,14 @@ def test_story_agora_finance():
     assert Transfer[t].status == "completed" and balanced()
 
 
+def test_a_period_closes_with_a_court_ordered_transfer_its_ledger_did_not_confirm():
+    setup_finance()
+    fake_chain.state["replies"][(LEDGER, "force_transfer")] = "canister stopped"
+    t = ok("token_force_transfer", "ctl", symbol="REALM", amount=5, to="alice", **{"from": "mallory"})["transfer"]
+    assert Transfer[t].status == "unconfirmed" and not list(Transfer[t].ledger_entries)
+    assert ok("period_close", "bob", period="FY2026")["status"] == "closed"
+
+
 def test_I_FIN_1_every_transaction_balances():
     setup_finance()
     allocate(ROADS=25)
@@ -227,6 +235,16 @@ def test_I_FIN_3_invoice_paid_only_when_ledger_shows_amount():
     # the fund gains the payment less the ledger's fee for moving it into the realm's main account
     assert entries == {("asset", "cash", 110, 0), ("expense", treasury.FEE, 10, 0), ("revenue", "user", 0, 120)}
     assert "needs invoice.refresh" in denied("invoice_refresh", "alice")
+
+
+@pytest.mark.parametrize("reply", ["(-120 : int)", "(120.5 : float64)", '("120")', "(record { 120 : nat })", "(120 : nat, 1 : nat)",
+                                   "(true)", "()", "(null)"])
+def test_a_balance_is_one_natural_number_or_the_invoice_stays_unpaid(reply):
+    setup_finance()
+    inv = ok("invoice_create", "bob", payer="alice", amount=120, items=one_item(120))["invoice"]
+    fake_chain.state["replies"][(LEDGER, "icrc1_balance_of")] = reply
+    assert "did not answer for" in call("invoice_refresh", "bob", invoice=inv)["error"]
+    assert Invoice[inv].status == "pending"
 
 
 def test_an_amendment_keeps_the_years_total_an_amount_of_money():
@@ -531,10 +549,23 @@ OLD_TOKEN_REFUSED = '(record { error = opt "insufficient balance"; block_index =
     ("(" + "opt " * 2000 + "null)", ("unconfirmed", None)),
 ])
 def test_outcome_trusts_only_a_definite_answer(reply, expected):
-    assert treasury.outcome(reply) == expected
+    assert treasury.outcome(reply) == treasury.outcome(reply, dated=True) == expected
+
+
+DUPLICATE = "(variant { Err = variant { Duplicate = record { duplicate_of = 7 : nat } } })"
+
+
+@pytest.mark.parametrize("reply, dated", [
+    (DUPLICATE, ("completed", "7")),
+    ("(variant { Err = variant { Duplicate = record { duplicate_of = true } } })", ("unconfirmed", None)),
+    ("(variant { Err = variant { Duplicate } })", ("unconfirmed", None)),
+])
+def test_a_repeat_of_a_transfer_with_a_date_is_the_one_in_the_block_it_names(reply, dated):
+    assert treasury.outcome(reply, dated=True) == dated and treasury.outcome(reply) == ("failed", None)
 
 
 @pytest.mark.parametrize("reply, status, roads", [("(variant { Ok = 7 : nat })", "completed", 40),
+                                                  (DUPLICATE, "completed", 40),
                                                   ("(variant { Err = variant { BadFee = record { expected_fee = 10 : nat } } })", "failed", 100),
                                                   (OLD_TOKEN_PAID, "unconfirmed", 40),
                                                   (OLD_TOKEN_REFUSED, "unconfirmed", 40),
@@ -548,6 +579,7 @@ def test_transfer_booked_by_the_ledgers_answer(reply, status, roads):
     t = Transfer["TR-1"]
     assert (out["status"], t.status, funds()["ROADS"]) == (status, status, roads) and balanced()
     assert t.reply == ("" if status == "failed" else reply[:200])
+    assert t.ledger_tx == ("7" if status == "completed" else "")
     if status == "unconfirmed":
         assert "cannot show whether it arrived" in call("transfer_revert", "bob", transfer=t.id)["error"]
         assert len({e.transaction for e in t.ledger_entries}) == 1
@@ -732,6 +764,17 @@ def test_invoice_refresh_checks_a_batch_at_a_time():
     assert len([c for c in fake_chain.state["calls"] if c[1] == "icrc1_balance_of"]) == 4
     balance_reply(0)
     assert ok("invoice_refresh", "bob")["invoices"] == {invoices[0]: "overdue", invoices[1]: "overdue"}
+
+
+def test_a_batch_goes_on_past_an_invoice_whose_ledger_does_not_answer():
+    setup_finance()
+    ok("token_register", "ctl", symbol="MUTE", ledger="mute-ledger")
+    mute = ok("invoice_create", "bob", payer="alice", amount=5, items=one_item(5), symbol="MUTE")["invoice"]
+    paid = ok("invoice_create", "bob", payer="alice", amount=5, items=one_item(5))["invoice"]
+    balance_reply(5)
+    out = ok("invoice_refresh", "bob")
+    assert out["invoices"] == {mute: "pending", paid: "paid"} and list(out["unanswered"]) == [mute]
+    assert "did not answer for" in call("invoice_refresh", "bob", invoice=mute)["error"]
 
 
 def test_invoice_refresh_makes_at_most_twenty_ledger_calls():

@@ -22,7 +22,7 @@ and once that is done the removed sender's key opens nothing the realm keeps."""
 import hashlib
 
 from core import auth, chain, email_senders
-from core.db import Conflict, Fail, Forbidden, NotFound, Unavailable, each, next_id, put
+from core.db import Conflict, Fail, Forbidden, NotFound, Unavailable, each, next_id, page, put
 from ggg import EmailOut, EmailState, GuestUser, Member, MemberEmail, Notification, Quarter, Realm, User
 from core.op import op
 from api import crypto, quarters
@@ -423,7 +423,8 @@ def rewraps():
 def email_queue(c, args):
     """For an Email sender: what to mail. ``items``: verification codes (``kind`` code: draw a code, mail it, report
     its hash), test mails (``test``), each with the member's address (``for_senders``, ``epoch``), and join links
-    (``join``: ``ciphertext`` holds the recipient and a code, mailed only if it is ``invite``'s); ``notices``: the
+    (``join``: ``ciphertext`` holds the recipient and a code, mailed only if it is ``invite``'s), at most QUEUE from
+    row ``from`` (default 1), and ``next``, the row the others start from, or null; ``notices``: the
     notices to mail, each with its ``title`` in the member's language, its ``link``, a path in the realm, and its
     ``seq``, and ``until``, to report once they are dealt with (or the ``seq`` before one that could not be sent yet); ``rewrap``: addresses encrypted for an earlier epoch, to encrypt
     for ``epoch`` again; ``realm``: its ``name`` and ``frontend`` canister; ``capital``: the realm's capital, this
@@ -432,10 +433,10 @@ def email_queue(c, args):
     members of the capital's notices kept here, whose ``addresses`` the reply gives."""
     sender_only(c)
     r = realm()
-    items = [item_mail(i) for i in EmailOut.load_some(1, QUEUE)]
+    waiting, more = page(EmailOut, {**args, "count": QUEUE})
     mails, until = notices()
-    out = {"epoch": r.email_epoch, "items": items, "notices": mails, "until": until, "rewrap": rewraps(),
-           "realm": {"name": r.name, "frontend": r.frontend_canister_id}, "capital": quarters.capital(),
+    out = {"epoch": r.email_epoch, "items": [item_mail(i) for i in waiting], "next": more, "notices": mails,
+           "until": until, "rewrap": rewraps(), "realm": {"name": r.name, "frontend": r.frontend_canister_id}, "capital": quarters.capital(),
            "addresses": addresses(args.get("members") or [])}
     if not quarters.federated():
         out["quarters"] = [q.id for q in each(Quarter, "status", "active")]

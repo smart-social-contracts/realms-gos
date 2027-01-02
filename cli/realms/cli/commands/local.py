@@ -30,12 +30,14 @@ import typer
 from rich.console import Console
 
 from ...scripts.safe_tar import UnsafeArchive, extract_tar
+from ..release_assets import parse_checksums
 
 console = Console()
 
 REALMS_REPO = "smart-social-contracts/realms-gos"
 FILE_REGISTRY_REPO = "smart-social-contracts/file-registry"
 FILE_REGISTRY_VERSION = "v0.1.1"
+FILE_REGISTRY_SHA256 = "bf69aba68690e728d4c777cd969e7d443c3f0aa6c1a1b987431aeca36f3602c4"  # in its signed checksums.txt
 ICP_CLI_NPM = "@icp-sdk/icp-cli@1.3.0"
 IC_WASM_NPM = "@icp-sdk/ic-wasm"
 LOCAL_IDENTITY = "realms-local"
@@ -203,17 +205,12 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _verify_checksums(files: List[Path], checksums: Path) -> None:
-    sums: Dict[str, str] = {}
-    for line in checksums.read_text().splitlines():
-        parts = line.split()
-        if len(parts) == 2:
-            sums[parts[1].lstrip("*")] = parts[0].lower()
+def _verify_checksums(files: List[Path], sums: Dict[str, str]) -> None:
     for path in files:
-        expected = sums.get(path.name)
-        if not expected:
-            continue
-        if _sha256(path) != expected:
+        if path.name not in sums:
+            _fail(f"{path.name} is not in the checksums of its release: nothing was installed. To download the "
+                  f"release again, delete {path.parent}")
+        if _sha256(path) != sums[path.name]:
             path.unlink(missing_ok=True)
             _fail(f"checksum mismatch for {path.name} (deleted; rerun to download again)")
 
@@ -225,17 +222,13 @@ def fetch_release(tag: str) -> Dict[str, Path]:
     base = f"https://github.com/{REALMS_REPO}/releases/download/{tag}"
     backend = _download(f"{base}/realm-backend-{tag}.wasm.gz", rel / f"realm-backend-{tag}.wasm.gz")
     frontend = _download(f"{base}/realm-frontend-{tag}.tar.gz", rel / f"realm-frontend-{tag}.tar.gz")
-    try:
-        checksums = _download(f"{base}/checksums-{tag}.txt", rel / f"checksums-{tag}.txt")
-        _verify_checksums([backend, frontend], checksums)
-    except typer.Exit:
-        raise
-    except Exception:
-        console.print("  [yellow]no checksums file in this release; skipping verification[/yellow]")
+    checksums = _download(f"{base}/checksums-{tag}.txt", rel / f"checksums-{tag}.txt")
+    _verify_checksums([backend, frontend], parse_checksums(checksums.read_text()))
 
     fr = cache / "file-registry" / FILE_REGISTRY_VERSION
     fr_base = f"https://github.com/{FILE_REGISTRY_REPO}/releases/download/{FILE_REGISTRY_VERSION}"
     registry = _download(f"{fr_base}/file_registry.wasm.gz", fr / "file_registry.wasm.gz")
+    _verify_checksums([registry], {registry.name: FILE_REGISTRY_SHA256})
     return {"realm_backend": backend, "realm_frontend": frontend, "file_registry": registry}
 
 

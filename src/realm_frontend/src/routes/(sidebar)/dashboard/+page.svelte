@@ -12,7 +12,6 @@
 	const path: string = '/dashboard';
 	const description: string = 'Public Dashboard - redirecting to extension';
 	const title: string = $_('extensions.public_dashboard.title');
-	const subtitle: string = $_('extensions.public_dashboard.title');
 
 	onMount(() => {
 		if (get(isAuthenticated) && hasJoined()) {
@@ -23,4 +22,4 @@
 	});
 </script>
 
-<MetaTag {path} {description} {title} {subtitle} />
+<MetaTag {path} {description} {title} />

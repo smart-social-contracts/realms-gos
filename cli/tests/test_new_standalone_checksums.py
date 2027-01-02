@@ -1,9 +1,12 @@
 """`realms new --deploy-mode standalone` installs a release's realm only when both files are the ones the release's
-checksums-<tag>.txt lists, and asks with the release it resolved."""
+checksums-<tag>.txt lists, signed by the release key, and asks with the release it resolved. A key made for the test
+stands in for the release key."""
 
 import hashlib
 import io
-from unittest.mock import patch
+import shutil
+import subprocess
+from unittest.mock import Mock, patch
 
 import pytest
 import typer
@@ -11,6 +14,8 @@ import typer
 from realms.cli import release_assets
 from realms.cli.commands import new
 from realms.cli.commands.new import StageError, deploy_standalone_realm, new_command
+
+pytestmark = pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
 
 TAG = "v0.8.3"
 BACKEND, FRONTEND = b"\0asm" + b"b" * 200, b"frontend-tarball" * 20
@@ -24,16 +29,40 @@ def _listing(**override):
     return "".join(f"{v}  {k}\n" for k, v in sums.items() if v is not None)
 
 
+@pytest.fixture(scope="module")
+def gpg(tmp_path_factory):
+    """``gpg(*args, data)`` in a keyring of the test, with the signing keys ``release`` and ``other``."""
+    home = tmp_path_factory.mktemp("gnupg")
+    home.chmod(0o700)
+
+    def run(*args, data=b""):
+        return subprocess.run(["gpg", "--homedir", str(home), "--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                               *args], input=data, capture_output=True, check=True, timeout=60).stdout
+
+    for who in ("release", "other"):
+        run("--quick-gen-key", f"{who}@example.invalid", "ed25519", "sign", "1d")
+    yield run
+    subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"], check=False, capture_output=True)
+
+
 @pytest.fixture
-def release(monkeypatch, tmp_path):
+def release(monkeypatch, tmp_path, gpg):
     """The release as GitHub would serve it, and what got installed."""
-    state = {"checksums": _listing(), "installed": []}
+    state = {"checksums": _listing(), "signer": "release", "signed": None, "installed": []}
+    listed = gpg("--with-colons", "--list-keys", "release@example.invalid").decode().splitlines()
+    monkeypatch.setattr(new, "RELEASE_KEY", next(line.split(":")[9] for line in listed if line.startswith("fpr:")))
 
     def urlopen(url, timeout=None):
-        assert url.endswith(f"/{TAG}/checksums-{TAG}.txt"), url
+        if url == new.RELEASE_KEY_URL:
+            return io.BytesIO(gpg("--armor", "--export"))
         if isinstance(state["checksums"], Exception):
             raise state["checksums"]
-        return io.BytesIO(state["checksums"].encode())
+        listing = state["checksums"].encode()
+        if url.endswith(f"/{TAG}/checksums-{TAG}.txt.asc"):
+            return io.BytesIO(gpg("--armor", "--detach-sign", "--local-user", state["signer"],
+                                  data=state["signed"] or listing))
+        assert url.endswith(f"/{TAG}/checksums-{TAG}.txt"), url
+        return io.BytesIO(listing)
 
     def download(url, dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +103,20 @@ def test_a_list_that_cannot_be_read_installs_nothing(release, listing):
     with pytest.raises(StageError, match="nothing was installed"):
         deploy_standalone_realm(version=TAG, network="demo", identity="alice", slug="acme")
     assert release["installed"] == []
+
+
+@pytest.mark.parametrize("change", [{"signer": "other"}, {"signed": b"another list"}], ids=["another key", "another list"])
+def test_a_list_the_release_key_did_not_sign_installs_nothing(release, change):
+    release.update(change)
+    with pytest.raises(StageError, match="no good signature by the release key.*nothing was installed"):
+        deploy_standalone_realm(version=TAG, network="demo", identity="alice", slug="acme")
+    assert release["installed"] == []
+
+
+def test_without_gpg_nothing_is_installed(release, monkeypatch):
+    monkeypatch.setattr(new, "signed_by", Mock(side_effect=FileNotFoundError("gpg")))
+    with pytest.raises(StageError, match="checked with gpg.*nothing was installed"):
+        deploy_standalone_realm(version=TAG, network="demo", identity="alice", slug="acme")
 
 
 @patch("realms.cli.commands.new.deploy_standalone_realm")
