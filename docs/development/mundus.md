@@ -3,8 +3,10 @@
 `realms local start` gives you one realm. `realms mundus up` gives you a whole **mundus**: the GaaS portal and
 the Realms product infrastructure on a local network of its own, several realms minted through the portal the way a
 person makes one, the links and legislation layers between them, a capital's quarters, and simulated people
-([geister](https://github.com/smart-social-contracts/geister)) living in them. It is the place to build and
-rehearse a demo before anything goes to the IC.
+(geister) living in them. It is the place to build and rehearse a demo before anything goes to the IC.
+
+geister's repository is not public, and a mundus needs it, also for its founders' keys: `up` works for those who can
+read it. Everyone else can run one realm with `realms local start` ([Getting started](../getting-started.md)).
 
 ```sh
 realms mundus up valencia        # examples/mundi/valencia.json, from nothing (about 50 minutes the first time)

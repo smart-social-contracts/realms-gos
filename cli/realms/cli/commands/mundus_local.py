@@ -40,7 +40,7 @@ from rich.console import Console
 
 console = Console(soft_wrap=True)
 
-REPOS = ("gos-as-a-service", "Casals", "file-registry", "geister")
+REPOS = ("geister", "gos-as-a-service", "Casals", "file-registry")
 GITHUB = "https://github.com/smart-social-contracts"
 IDENTITY = "realms-mundus"  # a throwaway plaintext key, local network only
 PORTS = range(8001, 8100)
@@ -196,7 +196,11 @@ def fetch_sources(m: Mundus) -> None:
             continue
         if not (path / ".git").exists():
             step(f"Sources: {repo}")
-            subprocess.run(["git", "clone", "--quiet", f"{GITHUB}/{repo}.git", str(path)], check=True)
+            cloned = subprocess.run(["git", "clone", "--quiet", f"{GITHUB}/{repo}.git", str(path)],
+                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            if cloned.returncode:
+                fail(f"{repo}: git could not clone {GITHUB}/{repo}. If it is not public, sign git in with an account "
+                     f"that may read it, or give your own checkout's path for it under \"sources\" in {m.name}'s file")
         subprocess.run(["git", "-C", str(path), "fetch", "--quiet", "origin"], check=True)
         target = ref if ref_exists(path, ref) and not ref_exists(path, f"origin/{ref}") else f"origin/{ref}"
         subprocess.run(["git", "-C", str(path), "checkout", "--quiet", "--force", "--detach", target], check=True)
