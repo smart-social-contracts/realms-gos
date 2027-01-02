@@ -77,7 +77,7 @@ test.describe('marketplace_frontend smoke', () => {
     const videos = page.locator('.about-hero #videos').getByRole('link');
     await expect(videos).toHaveCount(2);
     await expect(videos.first()).toHaveAttribute('href', 'https://youtu.be/BvizDBM0YgM');
-    await expect(videos.last()).toHaveAttribute('href', 'https://youtu.be/UyoItP863SY');
+    await expect(videos.last()).toHaveAttribute('href', 'https://youtu.be/L984uwSLjOs');
     await expect(page.locator('iframe')).toHaveCount(0);
   });
 
