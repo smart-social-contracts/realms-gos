@@ -1,9 +1,11 @@
 import json
 
+import pytest
+
 import fake_chain
 import world
 from ggg import (Case, Contract, Delegation, Department, Invoice, License, Member, Notification, Organization,
-                 Penalty, User, UserProfile, Verdict, Realm)
+                 Penalty, User, UserProfile, Verdict, Realm, Token)
 from kit import call, denied, later, ok
 
 DAY = 86400
@@ -96,6 +98,26 @@ def test_story_mallorys_fine():
     assert i.items == [{"concept": "fine", "amount": 500}]
     assert i.due_at == fake_chain.now() + 30 * DAY and Penalty[pen].status == "executed"
     assert "executed" in denied("penalty_execute", "dana", penalty=pen)
+
+
+def test_a_fine_already_decided_is_carried_out_in_a_deactivated_token_and_no_new_one_is_set_in_it():
+    a = agora()
+    fine = {"target": "User:mallory", "kind": "fine", "amount": 500, "symbol": "REALM"}
+    _, v = trial(a, "alice", "mallory", "Spam", [fine, {**fine, "kind": "restitution", "symbol": "LATER"}])
+    later(15 * DAY)
+    ok("verdict_finalize", "elena", verdict=v)
+    Token(id="NEXT", ledger="next-ledger")
+    Realm["1"].accounting_currency = "NEXT"
+    ok("token_set_active", "ctl", symbol="REALM", active=False)
+    decided, unregistered = Verdict[v].penalties
+    assert Invoice[ok("penalty_execute", "dana", penalty=decided.id)["invoice"]].symbol == "REALM"
+    assert "unknown Token" in call("penalty_execute", "dana", penalty=unregistered.id)["error"]
+    later(40 * DAY)
+    Token(id="LATER", ledger="later-ledger")
+    bill = Invoice[ok("penalty_execute", "dana", penalty=unregistered.id)["invoice"]]
+    assert bill.due_at == unregistered.due_at == fake_chain.now() + 30 * DAY  # the refusal left no due date behind
+    with pytest.raises(AssertionError, match="REALM is deactivated"):
+        trial(a, "alice", "mallory", "Spam again", [fine])
 
 
 def test_penalties_suspend_and_terminate_a_contract():

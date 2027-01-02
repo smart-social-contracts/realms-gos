@@ -255,6 +255,9 @@ capital's network and as its capital was installed. A quarter that Casals builds
 until its first sync counts as production. They choose the threshold key the quarter signs with
 ([`core/ic_keys.py`](../../src/realm_backend/core/ic_keys.py)), and whether a test build takes test settings and a
 test registry's proofs in it, as it does in its capital.
+The push also carries the capital's `token_canister_id`. A quarter whose currency changes takes the ledger of its own
+token of that symbol, which is active from then on even if the quarter had deactivated it, else the capital's. Until
+that symbol is a token of the quarter, it bills nothing in it: the quarter registers it as any other.
 The quarter's label is not the realm's name: it is the `name` under which the capital registered the
 quarter, which the quarter learns with the directory, as it learns its `index`. Only the capital can
 rename a quarter's label, with `quarter_configure` and its `name`; the quarter itself cannot. A realm that joins as a quarter takes the capital's identity at its first sync, and its

@@ -10,8 +10,8 @@ import pytest
 import fake_chain
 from api import treasury
 import world
-from ggg import (Proposal, AllocationRule, Budget, Delegation, Department, Event, FinancialReport, FiscalPeriod, Fund,
-                 Invoice, LedgerEntry, NFTToken, Organization, PaymentAccount, Position, Token, Transfer, Realm)
+from ggg import (Proposal, AllocationRule, Budget, Contract, Delegation, Department, Event, FinancialReport, FiscalPeriod,
+                 Fund, Invoice, LedgerEntry, NFTToken, Organization, PaymentAccount, Position, Token, Transfer, Realm)
 from kit import call, denied, ok, rows, stored_by_the_release_before
 
 LEDGER = "realm-ledger"
@@ -763,6 +763,31 @@ def test_a_deactivated_token_takes_no_new_invoice_payroll_or_scheduled_transfer_
     ok("token_set_active", "bob", symbol="REALM", active=True)
     ok("invoice_create", "bob", **bill)
     assert ok("transfer_create", "ctl", **later)["status"] == "scheduled"
+
+
+def test_nothing_more_is_owed_in_a_deactivated_token_on_an_open_invoice_or_by_a_contract():
+    setup_finance()
+    inv = ok("invoice_create", "bob", payer="alice", amount=70, items=one_item(70))["invoice"]
+    works = ok("contract_create", "ctl", title="Works", value=100, symbol="REALM")["contract"]
+    deactivate()
+    for name, args in (("invoice_item_add", {"invoice": inv, "item": {"concept": "late fee", "amount": 1}}),
+                       ("contract_create", {"title": "More works", "value": 1, "symbol": "REALM"}),
+                       ("contract_amend", {"contract": works, "value": 101})):
+        refused = call(name, "ctl", **args)
+        assert refused.get("kind") == "conflict" and "REALM is deactivated" in refused["error"], (name, refused)
+    ok("invoice_item_add", "bob", invoice=inv, item={"concept": "discount", "amount": -20})
+    ok("contract_amend", "ctl", contract=works, value=90, ends_at=fake_chain.now() + 60)
+    ok("contract_create", "ctl", title="Works in the new token", value=1)
+    assert (Invoice[inv].amount, Contract[works].value, Contract.count()) == (50, 90, 2)
+
+
+def test_a_realm_that_names_no_currency_counts_in_its_oldest_active_token():
+    setup_finance()
+    deactivate()
+    Realm["1"].status = "alpha"
+    ok("realm_configure_tokens", "ctl", accounting_currency="")
+    assert treasury.currency() == "NEXT"
+    assert call("token_set_active", "bob", symbol="NEXT", active=False)["kind"] == "conflict"
 
 
 def test_what_is_open_in_a_deactivated_token_ends_and_its_balance_moves_out():

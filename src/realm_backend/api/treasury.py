@@ -159,17 +159,21 @@ def currency():
     realm = Realm["1"]
     if realm and realm.accounting_currency:
         return realm.accounting_currency
-    oldest = Token.load_some(1, 1)
-    return oldest[0].id if oldest else ""
+    return next((t.id for t in Token.load_some(1, REGISTRY) if t.active), "")
+
+
+def refuse_inactive(symbol):
+    """Refuse something new in ``symbol`` while it is a deactivated token (``token_set_active``)."""
+    token = Token["id", symbol or ""]
+    if token and not token.active:
+        raise Conflict(f"{token.id} is deactivated: nothing new is owed in it until it is activated again "
+                       "(token_set_active)")
 
 
 def active(symbol):
-    """The token ``symbol``, for something new in it: refused while it is deactivated (``token_set_active``)."""
-    token = find(Token, symbol)
-    if not token.active:
-        raise Conflict(f"{token.id} is deactivated: it takes no new invoice, payroll or scheduled transfer until it is "
-                       "activated again (token_set_active)")
-    return token
+    """The registered token ``symbol``, for something new in it (``refuse_inactive``)."""
+    refuse_inactive(symbol)
+    return find(Token, symbol)
 
 
 def decimals_of(symbol):
@@ -763,11 +767,10 @@ def checked_total(items):
     return amount
 
 
-def new_invoice(payer, items, symbol, due_at, reason="", facts=None, late=None):
-    """A pending invoice for the sum of its ``items``, in an active token, or in that of the open invoice ``late`` it is a
-    surcharge of."""
-    if late is None:
-        active(symbol)
+def new_invoice(payer, items, symbol, due_at, reason="", facts=None, decided=False):
+    """A pending invoice for the sum of its ``items``, in an active token, or in any when it bills what was ``decided``
+    before: a penalty, or the surcharge of an open invoice."""
+    find(Token, symbol) if decided else active(symbol)
     amount = checked_total(items)
     return Invoice(id=next_id(Invoice, "INV"), payer=payer_ref(payer), amount=amount, items=items, facts=facts or {},
                    symbol=symbol, due_at=int(due_at), reason=reason, status="pending")
@@ -969,11 +972,14 @@ def invoice_create(c, args):
 @op("treasury.manage", returns="invoice")
 def invoice_item_add(c, args):
     """Add the line ``item`` (as in ``invoice_create``) to the pending ``invoice``; its amount rises by the line's, or
-    falls for a discount, and stays within zero and the largest amount of money. Returns ``invoice``."""
+    falls for a discount, and stays within zero and the largest amount of money. In a deactivated token it only falls.
+    Returns ``invoice``."""
     inv = find(Invoice, args["invoice"])
     if inv.status != "pending":
         raise Conflict(f"{inv.id} is {inv.status}; a line joins only a pending invoice")
     item = invoice_item(args["item"])
+    if item["amount"] > 0:
+        refuse_inactive(inv.symbol)
     amount = inv.amount + item["amount"]
     if not 0 <= amount <= MONEY_MAX:
         raise Fail(f"{inv.id} would be {amount}, which is not an amount of money")
@@ -1081,7 +1087,7 @@ def invoice_surcharge(c, args):
     if inv.facts.get("surcharge"):
         raise Conflict(f"{inv.id} has its surcharge already: {inv.facts['surcharge']}")
     extra = new_invoice(inv.payer, [{"concept": "surcharge", "amount": amount}], inv.symbol, args["due_at"],
-                        f"surcharge:{inv.id}", late=inv)
+                        f"surcharge:{inv.id}", decided=True)
     inv.facts = {**inv.facts, "surcharge": extra.id}
     return {"surcharge": extra.id}
 
@@ -1404,9 +1410,8 @@ def activating(args):
 @op("treasury.manage", governed=realm_wide, returns="token", check=activating)
 def token_set_active(c, args):
     """Deactivate the token ``symbol`` (``active`` false), or activate it again. A deactivated token takes no new invoice,
-    payroll or scheduled transfer. What is open in it ends as before: invoices are paid, transfers complete or are
-    reverted, sweeps are booked; and a transfer paid at once moves its balance out. The accounting currency is not
-    deactivated: set another one first. Returns ``token``."""
+    payroll, scheduled transfer, penalty or contract. What is open or decided in it ends as before, and a transfer paid at
+    once moves its balance out. The accounting currency is not deactivated: set another one first. Returns ``token``."""
     token = activating(args)
     token.active = args["active"]
     return {"token": token.id}
@@ -1472,7 +1477,7 @@ def unsettled_in(p):
     period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
     return [t.id for status in ("scheduled", "sending", "pending", "unconfirmed")
             for t in each(Transfer, "status", status)
-            if next((e.period for e in t.ledger_entries), None) == p]  # a court-ordered one is booked when it completes
+            if next((e.period for e in t.ledger_entries), None) == p]
 
 
 @op("org.manage_budget", governed=realm_wide)
@@ -2053,7 +2058,7 @@ def pay_batch(c, dept, fund, symbol, note, args):
     other = next((s for s in paid_in if s != symbol), None)
     if other:  # what a seat was paid is counted in the token it was paid in, never in another
         raise Conflict(f"{note} is paid in {other}: a payroll is paid in one token, and this call names {symbol}")
-    fee = (find(Token, symbol) if paid_in else active(symbol)).fee  # one begun is paid to its end
+    fee = (find(Token, symbol) if paid_in else active(symbol)).fee
 
     def choose(debts):
         return payable(note, paid_seats(dept, span), limit, balance(find(Fund, fund.id), symbol), fee, share, debts)
@@ -2314,7 +2319,6 @@ def token_force_transfer(c, args):
                  status="sending", at=chain.now())
     reply = yield from chain.call(token.ledger, "force_transfer", arg)
     # Read again after the call: the period read before it would write back the statements booked meanwhile.
-    # One that closed meanwhile takes no entry.
     t, p = find(Transfer, t.id), open_or_none(FiscalPeriod["id", p.id]) if p else None
     status, tx = outcome(reply)
     if status != "completed":

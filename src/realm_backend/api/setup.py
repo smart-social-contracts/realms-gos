@@ -381,11 +381,12 @@ def valid_values(values):
         from core import verifiers
 
         verifiers.validate(values["identity_verifiers"])
-    if "accounting_currency_rounding" in values:
+    if set(values) & set(CURRENCY):
         from api import treasury
 
-        decimals = values.get("accounting_currency_decimals", Realm["1"].accounting_currency_decimals)
-        treasury.valid_rounding(values["accounting_currency_rounding"], decimals, "accounting_currency_rounding")
+        rounding, decimals = (values.get(k, getattr(Realm["1"], k)) for k in (
+            "accounting_currency_rounding", "accounting_currency_decimals"))
+        treasury.valid_rounding(rounding, decimals, "accounting_currency_rounding")
     if "unlisted" in values:
         from api import quarters  # it imports this module
 
@@ -517,20 +518,22 @@ def setup_step(c, args):
 CURRENCY = ("accounting_currency", "accounting_currency_decimals", "accounting_currency_rounding", "token_canister_id")
 
 
-def named_ledger(values):
-    """``values``, with the ledger of the registered token they make the realm's currency when they name none: once the
-    realm has launched, that token is on no other (api.treasury.keeps_ledger)."""
+def with_token(values):
+    """``values``, with what a launched realm's token keeps (api.treasury.keeps_ledger) when they make it the currency and
+    do not name it: its decimals, and its ledger if the realm has one."""
     from ggg import Token
 
     token, realm = Token["id", values.get("accounting_currency") or ""], Realm["1"]
-    if token and token.ledger and realm.token_canister_id and realm.status != "setup":
-        return {"token_canister_id": token.ledger, **values}
-    return values
+    if not token or realm.status == "setup":
+        return values
+    ledger = {"token_canister_id": token.ledger} if realm.token_canister_id else {}
+    return {"accounting_currency_decimals": token.decimals, **ledger, **values}
 
 
 def currency_token(values):
-    """The registered token that is the realm's currency after ``values``, None when there is none yet. Refused while it
-    is deactivated, or for a ledger or decimals it may not change to (api.treasury.keeps_ledger)."""
+    """The registered token that is the realm's currency after ``values``, None when there is none yet. It is active and
+    keeps its ledger and decimals. In a launched realm, one that is no token yet names its ledger: the realm's may be that
+    of the currency before it."""
     from api import treasury
     from ggg import Token
 
@@ -539,8 +542,10 @@ def currency_token(values):
     token = Token["id", symbol or ""]
     if token:
         treasury.active(token.id)
-        if ledger:  # without one, the token stays as it is registered (register_currency)
-            treasury.keeps_ledger(token, ledger, decimals)
+        treasury.keeps_ledger(token, ledger or token.ledger, decimals)
+    elif symbol and ledger and "token_canister_id" not in values and Realm["1"].status != "setup":
+        raise Conflict(f"{symbol} is not a token yet: register it first (token_register), or name its ledger "
+                       "(token_canister_id)")
     return token
 
 
@@ -548,8 +553,8 @@ def ledger_fee(values):
     """The fee of the ledger the realm's currency is paid through, when ``values`` change the currency or its ledger
     and the realm has a ledger then; else None. The ledger's ``icrc1_decimals`` is read beside it, and decimals other
     than the ledger's are refused: an amount counts the ledger's base units, so the realm's currency counts in the same
-    decimals as its ledger. A currency that is a token already is active, and moves to another ledger only as in
-    ``token_register``.
+    decimals as its ledger. A currency that is a token already meets ``currency_token``, and in setup moves to another
+    ledger only as in ``token_register``.
     Asked before anything changes, because a call to another canister keeps what was written before it even when the
     operation then fails. A generator."""
     from api import treasury
@@ -823,9 +828,10 @@ def realm_configure_branding(c, args):
 
 def tokens_configurable(values):
     """The check of ``realm_configure_tokens``: ``configurable``, and the token the currency is (``currency_token``)."""
+    values = with_token(values)
     configurable(values)
     if set(values) & set(CURRENCY):
-        currency_token(named_ledger(values))
+        currency_token(values)
 
 
 @op("realm.configure.tokens", governed=launched, check=tokens_configurable)
@@ -833,10 +839,10 @@ def realm_configure_tokens(c, args):
     """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``accounting_currency_rounding`` (the
     decimals legislation counts it in, at most its decimals; unset, 2), ``token_canister_id``, ``nft_canister_id`` and
     ``shared_tokens_json``. A quarter refuses the accounting currency, its decimals and ``shared_tokens_json``: its
-    capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step, and
-    keeps its ledger and its decimals as in ``token_register``: once the realm has launched, another ledger is another
-    symbol, and a token that is registered already brings its own. A deactivated token is refused."""
-    args = named_ledger(args)
+    capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step. Once the
+    realm has launched, a registered token brings its ledger and decimals, and keeps them as in ``token_register``; any
+    other names its ledger. A deactivated token is refused."""
+    args = with_token(args)
     fee = yield from ledger_fee(args)
     reply = configure(FIELDS["tokens"], args)
     register_currency(fee)
