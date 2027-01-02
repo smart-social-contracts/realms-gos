@@ -9,7 +9,7 @@ from ggg import Invoice, Member, Realm, User
 from kit import fire_schedules, ok
 from test_codex import CODICES, build, package, vote_through
 
-VERSIONS = {"agora": "2.0.2", "dominion": "2.0.0", "syntropia": "2.0.0"}
+VERSIONS = {"agora": "2.0.2", "dominion": "2.0.0", "syntropia": "2.0.1"}
 
 
 def membership():
