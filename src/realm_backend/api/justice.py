@@ -9,7 +9,7 @@ from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, Lice
 from api.entitlements import active
 from core.op import op, ops
 from api.proposals import acting_holders, day_of, realm_wide
-from api.treasury import new_invoice
+from api.treasury import new_invoice, refuse_inactive
 
 LEVELS = {"first_instance": 1, "specialized": 1, "appellate": 2, "supreme": 3}
 APPEAL_WINDOW = 14 * 86400
@@ -109,8 +109,10 @@ def penalty_terms(t):
     if kind in TARGETS and type(row).__name__ not in TARGETS[kind]:
         raise Fail(f"a {kind} applies to {' or '.join(TARGETS[kind])}, not {target}")
     amount = int(t.get("amount", 0))
-    if kind in ("fine", "restitution") and (amount <= 0 or not t.get("symbol")):
-        raise Fail(f"a {kind} needs a positive amount and a symbol")
+    if kind in ("fine", "restitution"):
+        if amount <= 0 or not t.get("symbol"):
+            raise Fail(f"a {kind} needs a positive amount and a symbol")
+        refuse_inactive(t["symbol"])
     return {"kind": kind, "target": target, "amount": amount, "symbol": t.get("symbol", ""),
             "due_at": int(t.get("due_at", 0))}
 
@@ -564,10 +566,11 @@ def penalty_execute(c, args):
     p = find(Penalty, args["penalty"])  # read again: ending a member's move asks the capital first
     if p.status != "pending":
         raise Conflict(f"{p.id} is {p.status}")
-    p.due_at = p.due_at or now + PAY_WITHIN
+    due = p.due_at or now + PAY_WITHIN
     if p.kind in ("fine", "restitution"):
-        p.invoice = new_invoice(p.target, [{"concept": p.kind, "amount": p.amount}], p.symbol, p.due_at,
-                                f"Penalty:{p.id}").id
+        p.invoice = new_invoice(p.target, [{"concept": p.kind, "amount": p.amount}], p.symbol, due, f"Penalty:{p.id}",
+                                decided=True).id
+    p.due_at = due
     # freeze, injunction and community service are recorded here and carried out by their own operations.
     p.status, p.executed_at = "executed", now
     return {"penalty": p.id, "invoice": p.invoice, **({"note": note} if note else {})}

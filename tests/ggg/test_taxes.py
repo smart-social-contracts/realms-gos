@@ -53,6 +53,11 @@ def test_story_agora_taxes():
     again = ok("tax_assess", "bob", period="2026")
     assert (again["policy"], again["count"], again["skipped"]) == (first, 0, out["count"])
 
+    Token["REALM"].active = False
+    for name, who, args in (("tax_assess", "bob", {"period": "2027"}),
+                            ("tax_declare", "alice", {"period": "2026-Q3", "base": "revenue", "amount": 182_000})):
+        assert "REALM is deactivated" in call(name, who, **args)["error"]
+    Token["REALM"].active = True
     d = ok("tax_declare", "dr-ana", organization="clinic-b", period="2026-Q3", base="revenue", amount=182_000)
     assert d["owed"] == 3_640 and Invoice[d["invoice"]].payer == "Organization:clinic-b"
     assert "already declared" in call("tax_declare", "dr-ana", organization="clinic-b", period="2026-Q3",

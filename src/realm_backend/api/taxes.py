@@ -1,13 +1,13 @@
 from core import auth, chain
 from core.db import DRAFTS, Conflict, Fail, Forbidden, each, find, first, latest, next_id, page_by, view, window
-from ggg import Land, Member, Organization, TaxDeclaration, TaxPolicy, Token, User
+from ggg import Land, Member, Organization, TaxDeclaration, TaxPolicy, User
 from core.op import op
 from core.ranges import units
 from core.ratio import PERCENT, RATE_MAX
 from core.tax_entries import SUBJECTS
 from api import codex
 from api.proposals import realm_wide
-from api.treasury import checked_total, currency, decimals_of, invoice_item, new_invoice, rounding_of, total
+from api.treasury import active, checked_total, currency, decimals_of, invoice_item, new_invoice, rounding_of, total
 
 ENTRY_FIELDS = ("code", "kind", "subject", "rate", "amount", "facts")
 
@@ -269,7 +269,7 @@ def tax_assess(c, args):
     start, count = window(args)
     accounting = currency()
     symbol = symbol_of(policy, accounting)
-    find(Token, symbol)  # the invoices are in it
+    active(symbol)  # the invoices are in it
     decimals = decimals_of(symbol)
     invoices, skipped, due = [], 0, []
     # Everyone's items first: a codex answer that is not an invoice's items refuses the call before anyone is billed.

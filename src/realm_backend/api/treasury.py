@@ -159,8 +159,21 @@ def currency():
     realm = Realm["1"]
     if realm and realm.accounting_currency:
         return realm.accounting_currency
-    oldest = Token.load_some(1, 1)
-    return oldest[0].id if oldest else ""
+    return next((t.id for t in Token.load_some(1, REGISTRY) if t.active), "")
+
+
+def refuse_inactive(symbol):
+    """Refuse something new in ``symbol`` while it is a deactivated token (``token_set_active``)."""
+    token = Token["id", symbol or ""]
+    if token and not token.active:
+        raise Conflict(f"{token.id} is deactivated: nothing new is owed in it until it is activated again "
+                       "(token_set_active)")
+
+
+def active(symbol):
+    """The registered token ``symbol``, for something new in it (``refuse_inactive``)."""
+    refuse_inactive(symbol)
+    return find(Token, symbol)
 
 
 def decimals_of(symbol):
@@ -524,18 +537,19 @@ def refuse_invalid_payout_account(to, symbol):
 
 
 def refuse_unpayable(args):
-    """What a transfer_create call meets whatever its fund holds: it does not name the ledger's fee, it falls due after
-    the call, it keeps a contract's payments within its value, its payee's payout account, if it has one, holds a valid
-    account id and its budget line can pay it. It runs when the call is filed and again when the proposal that carries
-    it applies, so that two proposals that together overpay cannot both execute (ggg I-FIN-9, I-FIN-11)."""
+    """What a transfer_create call meets whatever its fund holds: it does not name the ledger's fee, one due later falls
+    due after the call and is in an active token, it keeps a contract's payments within its value, its payee's payout
+    account, if it has one, holds a valid account id and its budget line can pay it. It runs when the call is filed and
+    again when the proposal that carries it applies, so that two proposals that together overpay cannot both execute
+    (ggg I-FIN-9, I-FIN-11)."""
     not_the_fee(args)
-    due_date(args)
+    due = due_date(args)
     if args.get("contract"):
         refuse_over_contract(args)
     symbol = args.get("symbol") or currency()
     refuse_invalid_payout_account(args["to"], symbol)
-    lines = spending(find(Fund, args["fund"]), args.get("category", "transfer"), positive(args),
-                     find(Token, symbol).fee)
+    token = active(symbol) if due else find(Token, symbol)
+    lines = spending(find(Fund, args["fund"]), args.get("category", "transfer"), positive(args), token.fee)
     refuse_overspend(period(), lines, bool(args.get("committed")))
 
 
@@ -560,7 +574,8 @@ def transfer_create(c, args):
     fund must also cover the ledger fee. Optional ``category`` (default transfer), ``description``, ``contract``, ``due_at``
     (seconds: the transfer is scheduled, owed by then, and moves no money until ``transfer_pay``) and ``committed`` (it
     draws on the committed money of its budget line, not its available credit). A payment that its adopted budget line
-    cannot meet, or that takes a contract past its value, is refused. Returns ``transfer``, ``status``. Example:
+    cannot meet, or that takes a contract past its value, is refused. In a deactivated token nothing is scheduled, and a
+    transfer paid at once moves its balance out. Returns ``transfer``, ``status``. Example:
     ``{"fund": "ROADS", "to": "buildco", "amount": 50000}``."""
     fund, amount = find(Fund, args["fund"]), positive(args)
     symbol = args.get("symbol") or currency()
@@ -752,9 +767,10 @@ def checked_total(items):
     return amount
 
 
-def new_invoice(payer, items, symbol, due_at, reason="", facts=None):
-    """A pending invoice for the sum of its ``items``."""
-    find(Token, symbol)
+def new_invoice(payer, items, symbol, due_at, reason="", facts=None, decided=False):
+    """A pending invoice for the sum of its ``items``, in an active token, or in any when it bills what was ``decided``
+    before: a fine or restitution, or the surcharge of an open invoice."""
+    find(Token, symbol) if decided else active(symbol)
     amount = checked_total(items)
     return Invoice(id=next_id(Invoice, "INV"), payer=payer_ref(payer), amount=amount, items=items, facts=facts or {},
                    symbol=symbol, due_at=int(due_at), reason=reason, status="pending")
@@ -956,11 +972,14 @@ def invoice_create(c, args):
 @op("treasury.manage", returns="invoice")
 def invoice_item_add(c, args):
     """Add the line ``item`` (as in ``invoice_create``) to the pending ``invoice``; its amount rises by the line's, or
-    falls for a discount, and stays within zero and the largest amount of money. Returns ``invoice``."""
+    falls for a discount, and stays within zero and the largest amount of money. In a deactivated token it only falls.
+    Returns ``invoice``."""
     inv = find(Invoice, args["invoice"])
     if inv.status != "pending":
         raise Conflict(f"{inv.id} is {inv.status}; a line joins only a pending invoice")
     item = invoice_item(args["item"])
+    if item["amount"] > 0:
+        refuse_inactive(inv.symbol)
     amount = inv.amount + item["amount"]
     if not 0 <= amount <= MONEY_MAX:
         raise Fail(f"{inv.id} would be {amount}, which is not an amount of money")
@@ -1058,8 +1077,8 @@ def invoice_due_list(c, args):
 @op("treasury.manage")
 def invoice_surcharge(c, args):
     """Bill the payer of the overdue ``invoice`` a surcharge of ``amount``, due at ``due_at``, once: an invoice of its own,
-    because an overdue one takes no more lines (GGG), so that the debt is paid off with what was first asked. Its reason
-    is ``surcharge:<invoice>``. Returns it as ``surcharge``."""
+    because an overdue one takes no more lines (GGG), so that the debt is paid off with what was first asked. It is in
+    that one's token, deactivated or not. Its reason is ``surcharge:<invoice>``. Returns it as ``surcharge``."""
     if type(args["amount"]) is not int:
         raise Fail("amount is a whole number of the token's smallest units")
     inv, amount = find(Invoice, args["invoice"]), positive(args)
@@ -1068,7 +1087,7 @@ def invoice_surcharge(c, args):
     if inv.facts.get("surcharge"):
         raise Conflict(f"{inv.id} has its surcharge already: {inv.facts['surcharge']}")
     extra = new_invoice(inv.payer, [{"concept": "surcharge", "amount": amount}], inv.symbol, args["due_at"],
-                        f"surcharge:{inv.id}")
+                        f"surcharge:{inv.id}", decided=True)
     inv.facts = {**inv.facts, "surcharge": extra.id}
     return {"surcharge": extra.id}
 
@@ -1331,17 +1350,44 @@ def in_use(symbol):
                            "changes")
 
 
-@op("treasury.manage", governed=realm_wide, returns="token")
-def token_register(c, args):
-    """Register or update the fungible token ``symbol``: its ``ledger`` canister, optional ``indexer``, ``decimals``
-    (default 8), ``fee`` (default 0) and ``rounding``, the decimals legislation counts it in (default 2, the cent; at
-    most ``decimals``). Omitted options keep their current value. At most 100 tokens. ``ledger`` and ``indexer`` are
-    canister ids. A symbol moves to another ledger only while the realm holds none of it on its books and bills
-    nothing in it: its balances and its open invoices are on the ledger it names now."""
-    old = Token["id", args["symbol"]]
+def keeps(row, way_out, **values):
+    """Once the realm has launched, ``row``, a token or an NFT collection, keeps what its records were made on: refuse any
+    other of ``values``. In setup the founder can still correct them."""
+    for name, value in values.items() if Realm["1"].status != "setup" else ():
+        if getattr(row, name) not in (None, "", value):
+            raise Conflict(f"{row.id} keeps its {name}, {getattr(row, name)}, now that the realm has launched: {way_out}")
+
+
+def keeps_ledger(token, ledger, decimals):
+    """Refuse another ``ledger`` or other ``decimals`` for ``token`` once the realm has launched (``keeps``)."""
+    keeps(token, "register the other one under another symbol and deactivate this token (token_set_active)", ledger=ledger,
+          decimals=decimals)
+
+
+def registering(args):
+    """What a token_register call meets whatever the vote decides: canister ids, a registered token's ledger and decimals
+    (``keeps_ledger``), and, once launched, the realm's decimals for a new token that is its currency."""
     for key in ("ledger", "indexer"):
         if args.get(key) is not None and not chain.is_principal(args[key]):
             raise Fail(f"{key} is a canister id, such as ryjl3-tyaaa-aaaaa-aaaba-cai")
+    old, realm = Token["id", args["symbol"]], Realm["1"]
+    decimals, counts = int(args.get("decimals", old.decimals if old else 8)), realm.accounting_currency_decimals
+    if old:
+        keeps_ledger(old, args["ledger"], decimals)
+    elif realm.status != "setup" and args["symbol"] == realm.accounting_currency and decimals != counts:
+        raise Conflict(f"{args['symbol']} is the realm's currency, which counts in {counts} decimals, not {decimals}")
+
+
+@op("treasury.manage", governed=realm_wide, returns="token", check=registering)
+def token_register(c, args):
+    """Register or update the fungible token ``symbol``: its ``ledger`` canister, optional ``indexer``, ``decimals``
+    (default 8), ``fee`` (default 0) and ``rounding``, the decimals legislation counts it in (default 2, the cent; at
+    most ``decimals``). Omitted options keep their current value. At most 100 tokens, deactivated ones too. ``ledger`` and
+    ``indexer`` are canister ids. Once the realm has launched, a token keeps its ledger and its decimals: to use another
+    ledger, register it under another symbol and deactivate this token (``token_set_active``). During setup a symbol
+    moves to another ledger only while the realm holds none of it on its books and bills nothing in it: its balances and
+    its open invoices are on the ledger it names now."""
+    old = Token["id", args["symbol"]]
     if old and old.ledger and args["ledger"] != old.ledger:
         in_use(args["symbol"])
     decimals = int(args.get("decimals", old.decimals if old else 8))
@@ -1353,11 +1399,40 @@ def token_register(c, args):
     return {"token": t.id}
 
 
-@op("treasury.manage", governed=realm_wide, returns="nft_token")
+def activating(args):
+    """What a token_set_active call meets whatever the vote decides: a registered token, which is not deactivated while it
+    is the accounting currency. Returns the token."""
+    token = find(Token, args["symbol"])
+    if type(args["active"]) is not bool:
+        raise Fail(f"active is true or false, not {args['active']!r}")
+    if not args["active"] and token.id == currency():
+        raise Conflict(f"{token.id} is the accounting currency: set another one first (realm_configure_tokens)")
+    return token
+
+
+@op("treasury.manage", governed=realm_wide, returns="token", check=activating)
+def token_set_active(c, args):
+    """Deactivate the token ``symbol`` (``active`` false), or activate it again. A deactivated token takes no new invoice,
+    payroll, scheduled transfer, fine or restitution. What is open or decided in it ends as before, and a transfer paid
+    at once moves its balance out. The accounting currency is not deactivated: set another one first. Returns ``token``."""
+    token = activating(args)
+    token.active = args["active"]
+    return {"token": token.id}
+
+
+def registering_nft(args):
+    """What an nft_token_register call meets whatever the vote decides: the collection's canister, once the realm has
+    minted there and launched (``keeps``)."""
+    old = NFTToken["id", args["symbol"]]
+    if old and old.total_supply:
+        keeps(old, "register the other one under another symbol", canister=args["canister"])
+
+
+@op("treasury.manage", governed=realm_wide, returns="nft_token", check=registering_nft)
 def nft_token_register(c, args):
     """Register or update the NFT collection ``symbol`` at ``canister``, with optional ``name``, ``description``,
     ``required_license`` (licence kind needed to mint), ``transferable`` and ``supply_cap``; omitted ones are kept.
-    At most 100 collections."""
+    Once the realm has launched, a collection keeps the canister it has minted in. At most 100 collections."""
     t = registered(NFTToken, args["symbol"])
     t.canister = args["canister"]
     for k in ("name", "description", "required_license"):
@@ -1404,7 +1479,8 @@ def unsettled_in(p):
     be reverted (pending) or unclear (unconfirmed): each can end with a reversal or a cancellation, which books in the
     period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
     return [t.id for status in ("scheduled", "sending", "pending", "unconfirmed")
-            for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
+            for t in each(Transfer, "status", status)
+            if next((e.period for e in t.ledger_entries), None) == p]
 
 
 @op("org.manage_budget", governed=realm_wide)
@@ -1810,7 +1886,7 @@ def payroll_run(c, args):
     seats = [(seat_of(pos, a.user), a.user, pos.salary) for pos in dept.positions if pos.salary > 0
              for a in pos.appointments if a.status == "active" and not a.agent]
     total = sum(s for _, _, s in seats)
-    fees = len(seats) * find(Token, symbol).fee
+    fees = len(seats) * active(symbol).fee
     need = total + fees
     if balance(fund, symbol) < need:
         raise Conflict(f"fund {fund.id} holds {balance(fund, symbol)} {symbol}, payroll needs {need}")
@@ -1981,11 +2057,11 @@ def pay_batch(c, dept, fund, symbol, note, args):
     recover_stopped(note)
     if span and finished(note, span):
         return nothing
-    other = next((t.symbol for t in each(Transfer, "payroll", note)
-                  if t.symbol != symbol and t.status not in ("failed", "cancelled")), None)
+    paid_in = {t.symbol for t in each(Transfer, "payroll", note) if t.status not in ("failed", "cancelled")}
+    other = next((s for s in paid_in if s != symbol), None)
     if other:  # what a seat was paid is counted in the token it was paid in, never in another
         raise Conflict(f"{note} is paid in {other}: a payroll is paid in one token, and this call names {symbol}")
-    fee = find(Token, symbol).fee
+    fee = (find(Token, symbol) if paid_in else active(symbol)).fee
 
     def choose(debts):
         return payable(note, paid_seats(dept, span), limit, balance(find(Fund, fund.id), symbol), fee, share, debts)
@@ -2246,7 +2322,7 @@ def token_force_transfer(c, args):
                  status="sending", at=chain.now())
     reply = yield from chain.call(token.ledger, "force_transfer", arg)
     # Read again after the call: the period read before it would write back the statements booked meanwhile.
-    t, p = find(Transfer, t.id), FiscalPeriod["id", p.id] if p else None
+    t, p = find(Transfer, t.id), open_or_none(FiscalPeriod["id", p.id]) if p else None
     status, tx = outcome(reply)
     if status != "completed":
         t.status, t.reply = status, reply[:200]

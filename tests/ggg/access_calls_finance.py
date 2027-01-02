@@ -245,6 +245,7 @@ CALLS = {
     "treasury_configure": (None, {"config": {"epoch": "quarterly"}}, "Administration"),
     "token_register": (None, {"symbol": "ckUSDC", "ledger": "ckusdc-ledger", "decimals": 6, "fee": 10_000},
                        "Administration"),
+    "token_set_active": (None, {"symbol": "REALM", "active": True}, "Administration"),
     "nft_token_register": (None, {"symbol": "LAND", "canister": "land-ledger", "name": "Agora parcels",
                                   "transferable": True}, "Administration"),
     "transfer_create": (ledger_answers, {"fund": "ROADS", "to": "buildco", "amount": 1_000,

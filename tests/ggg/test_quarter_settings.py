@@ -8,7 +8,7 @@ import pytest
 import fake_chain
 from api import quarters
 from fake_chain import peer, rejects
-from ggg import Department, FederationMessage, Proposal, Realm
+from ggg import Department, FederationMessage, Proposal, Realm, Token
 from kit import call, fire_timers, ok, rows
 from test_quarters import CAPITAL, capital, quarter, reply
 import world
@@ -173,6 +173,47 @@ def test_a_quarter_applies_the_capitals_push_and_no_one_else_s(monkeypatch):
     refused = call("federation_message", "ctl", topic=quarters.SETTINGS_TOPIC, body=SETTINGS, to="north")
     assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     assert r.name == "Agora"
+
+
+def test_a_new_currency_of_the_capital_comes_with_its_ledger_and_never_takes_the_old_one_s(monkeypatch):
+    capital("south")
+    Realm["1"].token_canister_id = "usdx-ledger"
+    ok("realm_configure_tokens", "ctl", accounting_currency="USDX", token_canister_id="")
+    Realm["1"].token_canister_id = "usdx-ledger"
+    ok("realm_configure", "ctl", manifesto="Again")
+    fire_timers()
+    assert sent("south", quarters.SETTINGS_TOPIC)[-1]["token_canister_id"] == "usdx-ledger"
+
+    quarter(monkeypatch, "south")
+    Token(id="AGR", ledger="agr-ledger", decimals=2)
+    r = Realm["1"]
+    r.accounting_currency, r.token_canister_id = "AGR", "agr-ledger"
+    push({**SETTINGS, "token_canister_id": "other-ledger"})
+    assert r.token_canister_id == "agr-ledger"  # the same currency: the quarter's own ledger stays
+    for told, kept in (({"token_canister_id": "usdx-ledger"}, "usdx-ledger"), ({}, "agr-ledger")):  # {}: a release before
+        r.accounting_currency, r.token_canister_id = "AGR", "agr-ledger"
+        push({**SETTINGS, "accounting_currency": "USDX", "accounting_currency_decimals": 6, **told})
+        assert (r.accounting_currency, r.token_canister_id) == ("USDX", kept)
+        refused = call("realm_configure_tokens", "ctl", accounting_currency_rounding=3)
+        assert refused.get("kind") == "conflict" and "USDX is not a token yet" in refused["error"], refused
+        assert Token["USDX"] is None
+    peer("usdx-ledger", icrc1_fee="(10 : nat)", icrc1_decimals="(6 : nat8)")
+    ok("realm_configure_tokens", "ctl", accounting_currency_rounding=3, token_canister_id="usdx-ledger")
+    assert (Token["USDX"].ledger, Token["USDX"].decimals, Token["AGR"].ledger) == ("usdx-ledger", 6, "agr-ledger")
+
+
+@pytest.mark.parametrize("how", ["a push", "joining"])
+def test_a_token_a_quarter_had_deactivated_is_active_again_as_its_capitals_currency(monkeypatch, how):
+    if how == "a push":
+        quarter(monkeypatch, "south")
+    else:
+        world.build()
+        reply("agora", "realm_info", realm={"accounting_currency": "AGR", "accounting_currency_decimals": 2})
+    Token(id="AGR", ledger="agr-ledger", decimals=2, active=False)
+    Realm["1"].token_canister_id = "old-ledger"
+    push({**SETTINGS, "token_canister_id": "other"}) if how == "a push" else ok("quarter_join_federation", "ctl", capital="agora")
+    assert (Realm["1"].accounting_currency, Realm["1"].token_canister_id, Token["AGR"].active) == ("AGR", "agr-ledger", True)
+    assert call("token_set_active", "ctl", symbol="AGR", active=False)["kind"] == "conflict"
 
 
 def test_a_quarter_reads_each_changed_image_on_its_own_and_only_when_its_digest_changes(monkeypatch):

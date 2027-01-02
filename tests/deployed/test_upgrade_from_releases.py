@@ -163,6 +163,14 @@ def test_no_json_field_reads_as_text_and_the_new_fields_read_their_defaults(upgr
     assert new["Member"] == [""]
 
 
+def test_a_token_of_the_release_is_active_and_keeps_its_ledger(upgraded, people):
+    realm, _ = upgraded
+    [token] = ok(realm, "treasury_view", people["ctl"], query=True)["tokens"]
+    assert (token["id"], token["active"]) == ("DOM", True)
+    refused = realm.call("token_register", {"symbol": "DOM", "ledger": realm.id.to_str()}, sender=people["ctl"])
+    assert refused["kind"] == "conflict" and f"DOM keeps its ledger, {token['ledger']}," in refused["error"], refused
+
+
 def test_a_payroll_of_the_running_period_pays_nobody_twice(upgraded, people):
     realm, before = upgraded
     ctl = people["ctl"]

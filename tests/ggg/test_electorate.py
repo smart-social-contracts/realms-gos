@@ -5,8 +5,7 @@ everyone counted has voted."""
 
 import world
 from ggg import Appointment, Department, Fund, Member, Proposal, Realm
-from ic_python_db import Database
-from kit import call, denied, later, ok, rows
+from kit import call, denied, later, ok, rows, stored_by_the_release_before
 from test_department_majority import council, file, vote
 from test_treasury import ledger_ok, payouts, receive, setup_finance
 
@@ -179,15 +178,6 @@ def test_a_second_vote_keeps_the_electorate_of_the_first():
 
 
 ELECTORATE = ("next_member_row", "next_seat_row", "electorate_at")
-
-
-def stored_by_the_release_before(entity, alias, *fields):
-    """Save the row of ``entity`` named ``alias`` as the release before this one stored it, without ``fields``, and
-    forget the loaded copy: what the realm reads after an upgrade."""
-    db = Database.get_instance()
-    row = {k: v for k, v in db.load(entity.__name__, entity[alias]._id).items() if k not in fields}
-    db.save(entity.__name__, entity[alias]._id, row)
-    db.clear_registry()
 
 
 def test_a_vote_open_when_the_realm_is_upgraded_counts_the_members_who_had_joined_by_the_second_it_opened():

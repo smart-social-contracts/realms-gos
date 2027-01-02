@@ -65,7 +65,7 @@ class ContractAmendment(Record): id: text; contract: text; before: "ContractTerm
 class ContractDetail(Record): contract: "Contract"; amendments: Vec["ContractAmendment"]; next: Opt[text]
 class TreasuryConfig(Record): epoch: Duration; anchor_month: nat8; source_fund: text; auto_allocate: bool; sweep: Vec["SweepRule"]
 class Treasury(Record): id: text; config: "TreasuryConfig"; debt_outstanding: nat
-class Token(Record): id: text; ledger: Principal; indexer: Opt[Principal]; decimals: nat8; fee: nat; rounding: Opt[nat8]
+class Token(Record): id: text; ledger: Principal; indexer: Opt[Principal]; decimals: nat8; fee: nat; rounding: Opt[nat8]; active: Opt[bool]
 class NFTToken(Record): id: text; canister: Principal; name: text; description: text; transferable: bool; required_entitlement: Opt[text]; supply_cap: Opt[nat]; total_supply: nat
 class Balance(Record): symbol: text; amount: nat
 class Fund(Record): id: text; name: text; kind: text; department: Opt[text]; balances: Vec["Balance"]; allocation_rule: Opt[text]
@@ -267,6 +267,7 @@ class ReportPage(Record): items: Vec["FinancialReport"]; next: Opt[text]
 class Account(Record): owner: Principal; subaccount: Opt[blob]
 class TreasuryConfigureArgs(Record): epoch: Opt[Duration]; anchor_month: Opt[nat8]; source_fund: Opt[text]; auto_allocate: Opt[bool]; sweep: Opt[Vec["SweepRule"]]
 class TokenRegisterArgs(Record): symbol: text; ledger: Principal; indexer: Opt[Principal]; decimals: Opt[nat8]; fee: Opt[nat]; rounding: Opt[nat8]
+class TokenSetActiveArgs(Record): symbol: text; active: bool
 class NFTTokenRegisterArgs(Record): symbol: text; canister: Principal; name: Opt[text]; description: Opt[text]; transferable: Opt[bool]; required_entitlement: Opt[text]; supply_cap: Opt[nat]
 class TransferCreateArgs(Record): fund: text; to: "Ref"; amount: nat; symbol: Opt[text]; category: Opt[text]; description: Opt[text]; contract: Opt[text]; on_behalf_of: Opt[Principal]; due_at: Opt[Date]; committed: Opt[bool]
 class TransferRevertArgs(Record): transfer: text; reason: Opt[text]
@@ -665,7 +666,7 @@ SCHEMA["ContractAmendment"] = ("record", {"id": "text", "contract": "text", "bef
 SCHEMA["ContractDetail"] = ("record", {"contract": "Contract", "amendments": "vec ContractAmendment", "next": "opt text"})
 SCHEMA["TreasuryConfig"] = ("record", {"epoch": "Duration", "anchor_month": "nat8", "source_fund": "text", "auto_allocate": "bool", "sweep": "vec SweepRule"})
 SCHEMA["Treasury"] = ("record", {"id": "text", "config": "TreasuryConfig", "debt_outstanding": "nat"})
-SCHEMA["Token"] = ("record", {"id": "text", "ledger": "principal", "indexer": "opt principal", "decimals": "nat8", "fee": "nat", "rounding": "opt nat8"})
+SCHEMA["Token"] = ("record", {"id": "text", "ledger": "principal", "indexer": "opt principal", "decimals": "nat8", "fee": "nat", "rounding": "opt nat8", "active": "opt bool"})
 SCHEMA["NFTToken"] = ("record", {"id": "text", "canister": "principal", "name": "text", "description": "text", "transferable": "bool", "required_entitlement": "opt text", "supply_cap": "opt nat", "total_supply": "nat"})
 SCHEMA["Balance"] = ("record", {"symbol": "text", "amount": "nat"})
 SCHEMA["Fund"] = ("record", {"id": "text", "name": "text", "kind": "text", "department": "opt text", "balances": "vec Balance", "allocation_rule": "opt text"})
@@ -867,6 +868,7 @@ SCHEMA["ReportPage"] = ("record", {"items": "vec FinancialReport", "next": "opt 
 SCHEMA["Account"] = ("record", {"owner": "principal", "subaccount": "opt blob"})
 SCHEMA["TreasuryConfigureArgs"] = ("record", {"epoch": "opt Duration", "anchor_month": "opt nat8", "source_fund": "opt text", "auto_allocate": "opt bool", "sweep": "opt vec SweepRule"})
 SCHEMA["TokenRegisterArgs"] = ("record", {"symbol": "text", "ledger": "principal", "indexer": "opt principal", "decimals": "opt nat8", "fee": "opt nat", "rounding": "opt nat8"})
+SCHEMA["TokenSetActiveArgs"] = ("record", {"symbol": "text", "active": "bool"})
 SCHEMA["NFTTokenRegisterArgs"] = ("record", {"symbol": "text", "canister": "principal", "name": "opt text", "description": "opt text", "transferable": "opt bool", "required_entitlement": "opt text", "supply_cap": "opt nat"})
 SCHEMA["TransferCreateArgs"] = ("record", {"fund": "text", "to": "Ref", "amount": "nat", "symbol": "opt text", "category": "opt text", "description": "opt text", "contract": "opt text", "on_behalf_of": "opt principal", "due_at": "opt Date", "committed": "opt bool"})
 SCHEMA["TransferRevertArgs"] = ("record", {"transfer": "text", "reason": "opt text"})
@@ -1276,35 +1278,36 @@ METHODS = {
     "GovernedReply"), "treasury_view": ("ListArgs", "TreasuryViewReply"), "ledger_view": ("LedgerArgs",
     "LedgerPageReply"), "report_view": ("ReportArgs", "ReportPageReply"), "loan_list": ("LoanListArgs",
     "LoanPageReply"), "treasury_configure": ("TreasuryConfigureArgs", "GovernedReply"), "token_register":
-    ("TokenRegisterArgs", "GovernedReply"), "nft_token_register": ("NFTTokenRegisterArgs", "GovernedReply"),
-    "transfer_create": ("TransferCreateArgs", "GovernedReply"), "transfer_revert": ("TransferRevertArgs",
-    "GovernedReply"), "transfer_pay": ("text", "TransferReply"), "transfer_list": ("TransferListArgs",
-    "TransferPageReply"), "invoice_create": ("InvoiceCreateArgs", "InvoiceCreatedReply"), "invoice_check":
-    ("InvoiceCheckArgs", "InvoiceReply"), "my_invoices": ("MyInvoicesArgs", "MyInvoicePageReply"),
-    "invoice_refresh": ("InvoiceRefreshArgs", "InvoicePageReply"), "invoice_item_add": ("InvoiceItemAddArgs",
-    "InvoiceReply"), "fund_create": ("FundCreateArgs", "GovernedReply"), "period_open": ("PeriodOpenArgs",
-    "GovernedReply"), "period_close": ("text", "GovernedReply"), "budget_draft": ("BudgetDraftArgs",
-    "GovernedReply"), "budget_propose": ("BudgetProposeArgs", "GovernedReply"), "budget_extend": ("text",
-    "NatReply"), "budget_amend": ("BudgetAmendArgs", "GovernedReply"), "budget_stage": ("BudgetStageArgs",
-    "GovernedReply"), "budget_list": ("BudgetListArgs", "BudgetPageReply"), "allocation_rule_draft":
-    ("AllocationRuleDraftArgs", "GovernedReply"), "allocation_rule_propose": ("text", "GovernedReply"),
-    "payroll_run": ("PayrollRunArgs", "GovernedReply"), "loan_create": ("LoanCreateArgs", "GovernedReply"),
-    "loan_repay": ("LoanRepayArgs", "LoanReply"), "report_issue": ("ReportIssueArgs", "FinancialReportReply"),
-    "tax_policy_draft": ("TaxPolicyDraftArgs", "GovernedReply"), "tax_policy_propose": ("text", "GovernedReply"),
-    "tax_assess": ("TaxAssessArgs", "TaxAssessPageReply"), "tax_declare": ("TaxDeclareArgs", "TaxDeclaredReply"),
-    "payment_account_add": ("PaymentAccountAddArgs", "PaymentAccountReply"), "payment_account_remove":
-    ("PaymentAccountRemoveArgs", "PaymentAccountReply"), "token_force_transfer": ("ForceTransferArgs",
-    "GovernedReply"), "token_freeze": ("FreezeArgs", "GovernedReply"), "land_list": ("LandListArgs",
-    "LandPageReply"), "land_map": ("LandMapArgs", "LandMapReply"), "credential_verify": ("CredentialVerifyArgs",
-    "CredentialCheckReply"), "land_register": ("LandRegisterArgs", "GovernedReply"), "land_zone_set":
-    ("LandZoneSetArgs", "GovernedReply"), "land_transfer": ("LandTransferArgs", "GovernedReply"), "land_mint_nft":
-    ("LandMintArgs", "NatReply"), "land_assess": ("LandAssessArgs", "LandReply"), "land_freeze": ("LandFreezeArgs",
-    "LandReply"), "land_unfreeze": ("text", "LandReply"), "zone_define": ("ZoneDefineArgs", "GovernedReply"),
-    "zone_set": ("ZoneSetArgs", "ZoneReply"), "zone_clear": ("ZoneClearArgs", "ZoneReply"), "credential_issue":
-    ("CredentialIssueArgs", "CredentialIssuedReply"), "credential_revoke": ("CredentialRevokeArgs", "NatReply"),
-    "entitlement_list": ("EntitlementListArgs", "EntitlementPageReply"), "entitlement_verify":
-    ("EntitlementVerifyArgs", "EntitlementCheckReply"), "procedure_list": ("ListArgs", "ProcedurePageReply"),
-    "request_get": ("RequestGetArgs", "OptRequestReply"), "request_list": ("RequestListArgs", "RequestPageReply"),
+    ("TokenRegisterArgs", "GovernedReply"), "token_set_active": ("TokenSetActiveArgs", "GovernedReply"),
+    "nft_token_register": ("NFTTokenRegisterArgs", "GovernedReply"), "transfer_create": ("TransferCreateArgs",
+    "GovernedReply"), "transfer_revert": ("TransferRevertArgs", "GovernedReply"), "transfer_pay": ("text",
+    "TransferReply"), "transfer_list": ("TransferListArgs", "TransferPageReply"), "invoice_create":
+    ("InvoiceCreateArgs", "InvoiceCreatedReply"), "invoice_check": ("InvoiceCheckArgs", "InvoiceReply"),
+    "my_invoices": ("MyInvoicesArgs", "MyInvoicePageReply"), "invoice_refresh": ("InvoiceRefreshArgs",
+    "InvoicePageReply"), "invoice_item_add": ("InvoiceItemAddArgs", "InvoiceReply"), "fund_create":
+    ("FundCreateArgs", "GovernedReply"), "period_open": ("PeriodOpenArgs", "GovernedReply"), "period_close":
+    ("text", "GovernedReply"), "budget_draft": ("BudgetDraftArgs", "GovernedReply"), "budget_propose":
+    ("BudgetProposeArgs", "GovernedReply"), "budget_extend": ("text", "NatReply"), "budget_amend":
+    ("BudgetAmendArgs", "GovernedReply"), "budget_stage": ("BudgetStageArgs", "GovernedReply"), "budget_list":
+    ("BudgetListArgs", "BudgetPageReply"), "allocation_rule_draft": ("AllocationRuleDraftArgs", "GovernedReply"),
+    "allocation_rule_propose": ("text", "GovernedReply"), "payroll_run": ("PayrollRunArgs", "GovernedReply"),
+    "loan_create": ("LoanCreateArgs", "GovernedReply"), "loan_repay": ("LoanRepayArgs", "LoanReply"),
+    "report_issue": ("ReportIssueArgs", "FinancialReportReply"), "tax_policy_draft": ("TaxPolicyDraftArgs",
+    "GovernedReply"), "tax_policy_propose": ("text", "GovernedReply"), "tax_assess": ("TaxAssessArgs",
+    "TaxAssessPageReply"), "tax_declare": ("TaxDeclareArgs", "TaxDeclaredReply"), "payment_account_add":
+    ("PaymentAccountAddArgs", "PaymentAccountReply"), "payment_account_remove": ("PaymentAccountRemoveArgs",
+    "PaymentAccountReply"), "token_force_transfer": ("ForceTransferArgs", "GovernedReply"), "token_freeze":
+    ("FreezeArgs", "GovernedReply"), "land_list": ("LandListArgs", "LandPageReply"), "land_map": ("LandMapArgs",
+    "LandMapReply"), "credential_verify": ("CredentialVerifyArgs", "CredentialCheckReply"), "land_register":
+    ("LandRegisterArgs", "GovernedReply"), "land_zone_set": ("LandZoneSetArgs", "GovernedReply"), "land_transfer":
+    ("LandTransferArgs", "GovernedReply"), "land_mint_nft": ("LandMintArgs", "NatReply"), "land_assess":
+    ("LandAssessArgs", "LandReply"), "land_freeze": ("LandFreezeArgs", "LandReply"), "land_unfreeze": ("text",
+    "LandReply"), "zone_define": ("ZoneDefineArgs", "GovernedReply"), "zone_set": ("ZoneSetArgs", "ZoneReply"),
+    "zone_clear": ("ZoneClearArgs", "ZoneReply"), "credential_issue": ("CredentialIssueArgs",
+    "CredentialIssuedReply"), "credential_revoke": ("CredentialRevokeArgs", "NatReply"), "entitlement_list":
+    ("EntitlementListArgs", "EntitlementPageReply"), "entitlement_verify": ("EntitlementVerifyArgs",
+    "EntitlementCheckReply"), "procedure_list": ("ListArgs", "ProcedurePageReply"), "request_get":
+    ("RequestGetArgs", "OptRequestReply"), "request_list": ("RequestListArgs", "RequestPageReply"),
     "filing_messages": ("FilingMessagesArgs", "FilingMessagePageReply"), "entitlement_apply":
     ("EntitlementApplyArgs", "EntitlementReply"), "entitlement_accept": ("EntitlementAcceptArgs",
     "EntitlementReply"), "entitlement_renew": ("EntitlementRenewArgs", "EntitlementReply"), "entitlement_decide":

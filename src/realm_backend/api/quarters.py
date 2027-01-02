@@ -11,7 +11,7 @@ from api import assets, members, proposals
 from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, next_id, page, put, view
 from core.ic_keys import TEST_NETWORKS
 from ggg import (CensusRecord, Department, Forward, GuestUser, HomeQuarter, Human, LayeredCodex, Member, Proposal,
-                 Quarter, Realm, User, UserProfile, Zone)
+                 Quarter, Realm, Token, User, UserProfile, Zone)
 from api import codex as runtime
 from core.op import filing, op, run
 from core.pending import quoted
@@ -966,6 +966,8 @@ def take_defaults(profile):
         taken.update({k: profile[k] for k in ("accounting_currency", "accounting_currency_decimals")})
     if taken:
         setup.configure(tuple(taken), taken)
+    if "accounting_currency" in taken:
+        take_currency(taken)
 
 
 def on_local_settings(c, body):
@@ -1491,7 +1493,8 @@ def synced_values():
 
     r = realm()
     texts = {k: getattr(r, k) for k in SYNCED if k not in SYNCED_IMAGES}
-    return {**texts, "images": {k: image_digest(k) for k in SYNCED_IMAGES}, "join_screen": join_screen.checksum()}
+    return {**texts, "images": {k: image_digest(k) for k in SYNCED_IMAGES}, "join_screen": join_screen.checksum(),
+            "token_canister_id": r.token_canister_id}
 
 
 def image_digest(image):
@@ -1563,6 +1566,8 @@ def apply_settings(values):
     them once they are the capital's, else the ``images_error`` and the ``join_screen_error``. A generator."""
     r = realm()
     configured = [k for k in SYNCED if k in values and k != "status"]
+    if values.get("accounting_currency", r.accounting_currency) != r.accounting_currency:
+        take_currency(values)
     put(r, **{k: values[k] for k in configured})
     stage = values.get("status")
     if stage in STAGES:
@@ -1586,6 +1591,15 @@ def apply_settings(values):
         configured += [] if error else ["join_screen"]
         failed.update({"join_screen_error": error} if error else {})
     return {"configured": sorted(configured), **failed}
+
+
+def take_currency(values):
+    """The quarter's currency becomes that of its capital (``values``): its token here is active, and the quarter's ledger
+    is that token's, or the capital's when there is none."""
+    r, token = realm(), Token["id", values["accounting_currency"] or ""]
+    if token:
+        token.active = True
+    r.token_canister_id = token.ledger if token else values.get("token_canister_id", r.token_canister_id)
 
 
 def take_images(digests):
