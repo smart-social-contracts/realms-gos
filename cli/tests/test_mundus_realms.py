@@ -210,8 +210,11 @@ def test_a_realm_whose_release_ignores_checksums_is_reported_and_nothing_install
     assert "extension_install" not in [op for op, _ in calls]
 
 
-def test_a_source_that_is_not_public_stops_up_before_the_others(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("cloned", [False, True])
+def test_a_source_that_is_not_public_stops_up_before_the_others(monkeypatch, tmp_path, capsys, cloned):
     ran = []
+    if cloned:
+        (tmp_path / "geister" / ".git").mkdir(parents=True)
 
     def git(command, **options):
         ran.append((command, options))
@@ -223,7 +226,7 @@ def test_a_source_that_is_not_public_stops_up_before_the_others(monkeypatch, tmp
     with pytest.raises(SystemExit):
         mundus_local.fetch_sources(m)
     (command, options), = ran
-    assert command[:2] == ["git", "clone"] and command[3].endswith("/geister.git")
+    assert ("fetch" if cloned else "clone") in command and str(tmp_path / "geister") in command
     assert options["env"]["GIT_TERMINAL_PROMPT"] == "0"
     said = capsys.readouterr().out
-    assert "geister: git could not clone" in said and '"sources" in proof\'s file' in said
+    assert "geister: git could not read" in said and '"sources" in proof\'s file' in said

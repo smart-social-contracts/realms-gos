@@ -194,14 +194,14 @@ def fetch_sources(m: Mundus) -> None:
             if not path.exists():
                 fail(f"{repo}: no checkout at {path}")
             continue
-        if not (path / ".git").exists():
+        url, cloned = f"{GITHUB}/{repo}.git", (path / ".git").exists()
+        if not cloned:
             step(f"Sources: {repo}")
-            cloned = subprocess.run(["git", "clone", "--quiet", f"{GITHUB}/{repo}.git", str(path)],
-                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-            if cloned.returncode:
-                fail(f"{repo}: git could not clone {GITHUB}/{repo}. If it is not public, sign git in with an account "
-                     f"that may read it, or give your own checkout's path for it under \"sources\" in {m.name}'s file")
-        subprocess.run(["git", "-C", str(path), "fetch", "--quiet", "origin"], check=True)
+        got = subprocess.run(["git", "-C", str(path), "fetch", "--quiet", "origin"] if cloned else
+                             ["git", "clone", "--quiet", url, str(path)], env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        if got.returncode:
+            fail(f"{repo}: git could not read {url}. If it is not public, sign git in with an account that may read "
+                 f"it, or give your own checkout's path for it under \"sources\" in {m.name}'s file")
         target = ref if ref_exists(path, ref) and not ref_exists(path, f"origin/{ref}") else f"origin/{ref}"
         subprocess.run(["git", "-C", str(path), "checkout", "--quiet", "--force", "--detach", target], check=True)
         subprocess.run(["git", "-C", str(path), "submodule", "update", "--init", "--recursive", "--quiet"], check=True)
