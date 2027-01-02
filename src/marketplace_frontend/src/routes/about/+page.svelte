@@ -9,7 +9,7 @@ const STANDARD_URL = "https://github.com/smart-social-contracts/ggg";
 
 const VIDEOS = [
   { url: "https://youtu.be/BvizDBM0YgM", key: "intro", length: "9:28" },
-  { url: "https://youtu.be/UyoItP863SY", key: "demo", length: "17:57" },
+  { url: "https://youtu.be/L984uwSLjOs", key: "demo", length: "17:57" },
 ];
 
 type Label = { name: string; note: string };
