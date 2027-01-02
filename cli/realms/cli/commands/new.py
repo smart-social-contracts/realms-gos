@@ -87,11 +87,7 @@ DERIVATION_ORIGINS = {
 # Live GOS queue IDs come from ``--gaas-config`` (``gaas new --output-file``).
 # Do not hardcode registry/installer principals here — they change on rebuild.
 
-GEISTER_INSTALL_HINT = (
-    "Install geister (do not vendor it into Realms): "
-    "pip install geister  "
-    "https://github.com/smart-social-contracts/geister"
-)
+GEISTER_INSTALL_HINT = "Install geister (do not vendor it into Realms): pip install geister"
 GEISTER_AGENT_PREFIX = "swarm_agent"
 # Realm shell extensions every wizard realm needs after launch. No codex
 # manifest lists these; sheet realms get them from the Casals arrangements'

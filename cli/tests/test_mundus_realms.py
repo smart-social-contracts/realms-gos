@@ -1,11 +1,12 @@
 """The realms of a local mundus: what each one keeps its accounts in."""
 
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-from realms.cli.commands import mundus_realms
+from realms.cli.commands import mundus_local, mundus_realms
 
 
 def mundus(tmp_path, realms, codices=None):
@@ -207,3 +208,25 @@ def test_a_realm_whose_release_ignores_checksums_is_reported_and_nothing_install
     [result] = mundus_realms.install_extensions(m, call, "", [])
     assert result == {"extension": "voting", "ok": False, "error": UNCHECKED}
     assert "extension_install" not in [op for op, _ in calls]
+
+
+@pytest.mark.parametrize("cloned", [False, True])
+def test_a_source_that_is_not_public_stops_up_before_the_others(monkeypatch, tmp_path, capsys, cloned):
+    ran = []
+    if cloned:
+        (tmp_path / "geister" / ".git").mkdir(parents=True)
+
+    def git(command, **options):
+        ran.append((command, options))
+        return subprocess.CompletedProcess(command, 128)
+
+    monkeypatch.setattr(subprocess, "run", git)
+    m = mundus_local.Mundus(name="proof", spec={}, state=tmp_path, realms_dir=tmp_path,
+                            sources={repo: tmp_path / repo for repo in mundus_local.REPOS})
+    with pytest.raises(SystemExit):
+        mundus_local.fetch_sources(m)
+    (command, options), = ran
+    assert ("fetch" if cloned else "clone") in command and str(tmp_path / "geister") in command
+    assert options["env"]["GIT_TERMINAL_PROMPT"] == "0"
+    said = capsys.readouterr().out
+    assert "geister: git could not read" in said and '"sources" in proof\'s file' in said
