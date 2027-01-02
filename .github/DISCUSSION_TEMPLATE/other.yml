@@ -1,0 +1,8 @@
+body:
+  - type: textarea
+    id: message
+    attributes:
+      label: Your message
+      description: Introductions, the book, governance philosophy, or anything else.
+    validations:
+      required: true

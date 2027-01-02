@@ -1,0 +1,26 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Questions about realms hosted on [gos.earth](https://gos.earth). When a reply solves your problem, mark it as the answer.
+        Never post passwords, recovery phrases or private keys.
+  - type: input
+    id: realm-url
+    attributes:
+      label: Realm URL (if you have one)
+      placeholder: https://gos.earth/r/your-realm
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened instead?
+      description: Error messages, screenshots and the time it happened help us most.
+    validations:
+      required: true
