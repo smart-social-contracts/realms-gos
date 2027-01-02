@@ -6,7 +6,7 @@ import fake_chain
 import pytest
 from api import codex
 from core import legislation
-from ggg import CodexMemory, Invoice, Realm, Task
+from ggg import CodexMemory, Extension, Invoice, Realm, Task
 from kit import call, fire_timers, ok
 from test_codex import build
 from test_codex_tasks import owing, titles
@@ -53,11 +53,19 @@ EFFECTS = {
                           lambda: any(i.reason.startswith("surcharge:") for i in Invoice.instances())),
     "realm_stage_set": (lambda: {"stage": "beta"}, lambda: setattr(Realm["1"], "status", "alpha"),
                         lambda: Realm["1"].status == "beta"),
+    "extension_set_access": (lambda: {"extension": "vault", "profiles": ["member", "admin"]}, lambda: vault(),
+                             lambda: Extension["vault"].access == {"profiles": ["member", "admin"], "departments": []}),
 }
 
 
+def vault():
+    Extension(id="vault", version="1.0.0", status="installed", access={"profiles": ["admin"], "departments": []})
+
+
 def test_the_list_is_closed():
-    assert legislation.CODEX_OWN == {"codex_task_schedule", "codex_remember", "invoice_surcharge", "realm_stage_set"}
+    assert legislation.CODEX_OWN == {"codex_task_schedule", "codex_remember", "invoice_surcharge", "realm_stage_set",
+                                     "extension_set_access"}
+    assert set(legislation.CODEX_SHAPED_READS) == {"department_get", "extension_list"}
     assert set(legislation.CODEX_OWN_READS) == {"codex_facts", "invoice_due_list", "member_standing", "profile_get"}
 
 
@@ -125,6 +133,15 @@ def test_a_codex_reads_the_reads_on_the_list_with_the_fields_they_show():
     assert due["invoices"][0]["id"] == invoice and "next" in due
     assert standing == {"ok": True, "status": "suspended", "reason": "debt"}
     assert sorted(profile) == ["allowed_to", "description", "ok", "profile"] and profile["profile"] == "member"
+
+
+def test_a_codex_sees_which_extensions_there_are_and_who_gets_them_and_no_more():
+    build()
+    vault()
+    source = READS[:READS.index("    return {")] + '    return realm.call("extension_list")\n'
+    out = install(source, ["extension_list"], hooks=["init"])
+    assert out["ok"] and [e for e in out["result"]["extensions"] if e["id"] == "vault"] == [
+        {"id": "vault", "access": {"profiles": ["admin"], "departments": []}}], out
 
 
 def test_a_read_of_the_realms_own_off_the_list_is_refused():

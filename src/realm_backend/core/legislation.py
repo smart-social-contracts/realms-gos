@@ -626,7 +626,8 @@ ENTRIES = {"UserEntry": ("User", "Member")}
 # its own work (realms-gos#925). Other GGG realms may not have them (docs/ggg/spec.md). Every other operation of the
 # realm's own stays refused to a codex; each of these keeps every other limit of an effect: the manifest names it in its
 # ``capabilities``, and the ranges, the freeze and stage checks and the audit entry are an effect's.
-CODEX_OWN = frozenset(("codex_task_schedule", "codex_remember", "invoice_surcharge", "realm_stage_set"))
+CODEX_OWN = frozenset(("codex_task_schedule", "codex_remember", "invoice_surcharge", "realm_stage_set",
+                       "extension_set_access"))
 # The realm's own reads, beyond GGG's, that a codex makes, and what it sees of each reply: the entity of VIEWS whose
 # rows the reply's ``returns`` key holds, with the fields of them shown; or None for a reply of one record, and the
 # fields of it shown. A member's standing shows its status and the reason it was set for, no other of their data.
@@ -641,9 +642,10 @@ CODEX_OWN_READS = {
 # GGG's reads whose reply no entity of VIEWS gives, that a codex reads in a closed shape: each key of the reply a record,
 # or a list of them, with the fields named and no other. department_get: the department as VIEWS shows it, and its
 # seats as VIEWS shows a Position with the number of them taken (``filled``), never who holds them: a codex that needs
-# that reads Appointment through VIEWS.
+# that reads Appointment through VIEWS. And the realm's own extension_list: which extensions there are and who gets each.
 CODEX_SHAPED_READS = {
     "department_get": {"department": VIEWS["Department"], "positions": (*VIEWS["Position"], "filled")},
+    "extension_list": {"extensions": ("id", "access")},
 }
 
 
